@@ -1,7 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 // Botão + janelinha "Gerar relatório" (pedido do Victor em 30/09/2026): pergunta
 // o mês e se inclui Feed/Reels ou só Stories, e abre o mesmo relatório que
@@ -20,15 +19,28 @@ function ultimosMeses(qtd: number): { valor: string; rotulo: string }[] {
 }
 
 export default function GerarRelatorio({ accountId }: { accountId: string }) {
-  const router = useRouter();
   const [aberto, setAberto] = useState(false);
+  const [gerando, setGerando] = useState(false);
   const meses = ultimosMeses(6);
   const [mes, setMes] = useState(meses[0].valor);
   const [incluirFeed, setIncluirFeed] = useState(true);
 
+  // Navegação direta do navegador (não a do roteador do Next): no iPhone/PWA a
+  // navegação interna às vezes não saía do lugar e o toque em "Gerar" parecia
+  // não fazer nada (relatado em 03/12/2026). Mostra "Gerando…" enquanto carrega.
   function gerar() {
-    router.push(`/contas/${accountId}/relatorio?mes=${mes}&feed=${incluirFeed ? 1 : 0}`);
+    if (gerando) return;
+    setGerando(true);
+    window.location.assign(`/contas/${accountId}/relatorio?mes=${mes}&feed=${incluirFeed ? 1 : 0}`);
   }
+
+  // Voltando pela seta do navegador a página pode voltar do cache com o botão
+  // travado em "Gerando…".
+  useEffect(() => {
+    const aoVoltar = () => setGerando(false);
+    window.addEventListener("pageshow", aoVoltar);
+    return () => window.removeEventListener("pageshow", aoVoltar);
+  }, []);
 
   return (
     <>
@@ -100,9 +112,10 @@ export default function GerarRelatorio({ accountId }: { accountId: string }) {
               <button
                 type="button"
                 onClick={gerar}
-                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+                disabled={gerando}
+                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-70"
               >
-                Gerar
+                {gerando ? "Gerando…" : "Gerar"}
               </button>
             </div>
           </div>
