@@ -6,6 +6,7 @@ import { gerarThumbnail } from "@/lib/thumbnail";
 import { confirmarProporcaoFeed } from "@/lib/proporcao";
 import { marcarComoGeradaPorIA, prepararImagem } from "@/lib/imagemCliente";
 import ChaveFacebook from "../ChaveFacebook";
+import CampoDataHora from "./CampoDataHora";
 import type { FeedPostComDetalhes, FeedPostStatus } from "@/types/database";
 
 const BUCKET = "feed-media";
@@ -356,19 +357,17 @@ function ComporPost({
           </div>
         </div>
 
-        <label className={`block ${publicarAgora ? "opacity-50" : ""}`}>
+        <div className={`block ${publicarAgora ? "opacity-50" : ""}`}>
           <span className="mb-1 block text-xs font-medium text-slate-500">Data e horário</span>
-          <input
-            type="datetime-local"
+          <CampoDataHora
             value={dataHora}
-            onChange={(e) => {
-              setDataHora(e.target.value);
-              if (e.target.value) setPublicarAgora(false);
+            onChange={(valor) => {
+              setDataHora(valor);
+              if (valor) setPublicarAgora(false);
             }}
             disabled={enviando || publicarAgora}
-            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm sm:w-1/2"
           />
-        </label>
+        </div>
 
         <label className="flex cursor-pointer items-start gap-2 rounded-md bg-slate-50 px-2.5 py-2 text-sm ring-1 ring-slate-200">
           <input
@@ -677,16 +676,10 @@ function EditarPost({
           </div>
         </div>
 
-        <label className="block">
+        <div className="block">
           <span className="mb-1 block text-xs font-medium text-slate-500">Data e horário</span>
-          <input
-            type="datetime-local"
-            value={dataHora}
-            onChange={(e) => setDataHora(e.target.value)}
-            disabled={salvando}
-            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm sm:w-1/2"
-          />
-        </label>
+          <CampoDataHora value={dataHora} onChange={setDataHora} disabled={salvando} />
+        </div>
 
         <div className="flex items-center gap-2">
           <button
