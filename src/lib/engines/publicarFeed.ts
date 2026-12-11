@@ -163,6 +163,11 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
         continue;
       }
 
+      // Convite de collab: não convida a própria conta (ela é a autora do post).
+      const colaboradores = ((post.colaboradores ?? []) as string[]).filter(
+        (u) => u !== (conta.ig_username ?? "").toLowerCase()
+      );
+
       try {
         const igMediaId =
           post.media_type === "CAROUSEL"
@@ -171,6 +176,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
                 pageAccessToken: conta.page_access_token,
                 itens: midiasComUrl.map((m) => ({ mediaUrl: m.media_url, mediaType: m.media_type })),
                 caption: post.caption,
+                colaboradores,
               })
             : await publicarPostFeed({
                 igUserId: conta.ig_user_id,
@@ -179,6 +185,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
                 mediaType: post.media_type === "REELS" ? "REELS" : midiasComUrl[0].media_type,
                 caption: post.caption,
                 shareToFeed: post.media_type === "REELS" ? post.share_to_feed : undefined,
+                colaboradores,
               });
 
         await admin

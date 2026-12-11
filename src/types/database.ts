@@ -81,6 +81,7 @@ export interface FeedPost {
   scheduled_at: string; // timestamptz ISO
   media_type: FeedMediaType;
   share_to_feed: boolean; // só relevante pra REELS
+  colaboradores: string[]; // @ (sem arroba) de quem recebe o convite de collab ao publicar
   source: FeedPostSource;
   status: FeedPostStatus;
   error_message: string | null;

@@ -7,6 +7,7 @@ import { confirmarProporcaoFeed } from "@/lib/proporcao";
 import { marcarComoGeradaPorIA, prepararImagem } from "@/lib/imagemCliente";
 import ChaveFacebook from "../ChaveFacebook";
 import CampoDataHora from "./CampoDataHora";
+import { normalizarColaboradores } from "@/lib/colaboradores";
 import type { FeedPostComDetalhes, FeedPostStatus } from "@/types/database";
 
 const BUCKET = "feed-media";
@@ -186,6 +187,8 @@ function ComporPost({
     };
   }, [imagemInicialUrl]);
   const [caption, setCaption] = useState("");
+  // Colaboradores (collab): @ digitados a cada publicação (até 3).
+  const [colaboradoresTexto, setColaboradoresTexto] = useState("");
   // Pré-marca a conta atual (quem entrou por dentro da conta X já quer mandar
   // pra X por padrão), mas continua dando pra marcar outras — broadcast
   // continua existindo, só a entrada mudou (ver PublicacoesDaContaPage).
@@ -235,6 +238,11 @@ function ComporPost({
       return;
     }
     const foiAgora = publicarAgora;
+    const { lista: colaboradores, erro: erroColab } = normalizarColaboradores(colaboradoresTexto);
+    if (erroColab) {
+      setErro(erroColab);
+      return;
+    }
     if (!(await confirmarProporcaoFeed(files))) return;
 
     setEnviando(true);
@@ -262,6 +270,7 @@ function ComporPost({
           scheduledAt: scheduledAt.toISOString(),
           publicarAgora: foiAgora,
           accountIds,
+          colaboradores,
           media: midias,
         }),
       });
@@ -269,6 +278,7 @@ function ComporPost({
       onCriado(json.post);
       setFiles([]);
       setCaption("");
+      setColaboradoresTexto("");
       setAccountIds(defaultAccountId ? [defaultAccountId] : []);
       setDataHora("");
       setPublicarAgora(false);
@@ -327,6 +337,8 @@ function ComporPost({
             className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
           />
         </label>
+
+        <CampoColaboradores value={colaboradoresTexto} onChange={setColaboradoresTexto} disabled={enviando} />
 
         <div>
           <span className="mb-1 block text-xs font-medium text-slate-500">
@@ -528,6 +540,9 @@ function CardPost({
           {contas.map((c) => c.accounts.name).join(", ") || "Nenhuma conta"}
         </p>
         {post.caption && <p className="mt-1 line-clamp-2 text-xs text-slate-600">{post.caption}</p>}
+        {(post.colaboradores ?? []).length > 0 && (
+          <p className="mt-1 text-xs text-brand-700">Collab com {(post.colaboradores ?? []).map((c) => `@${c}`).join(", ")}</p>
+        )}
         {post.status === "error" && post.error_message && (
           <p className="mt-1 text-xs text-red-600">{post.error_message}</p>
         )}
@@ -575,6 +590,7 @@ function EditarPost({
   onCancelar: () => void;
 }) {
   const [caption, setCaption] = useState(post.caption);
+  const [colaboradoresTexto, setColaboradoresTexto] = useState((post.colaboradores ?? []).map((c) => `@${c}`).join(", "));
   const [accountIds, setAccountIds] = useState<string[]>(
     (post.feed_post_accounts ?? []).map((c) => c.account_id)
   );
@@ -603,6 +619,12 @@ function EditarPost({
       return;
     }
 
+    const { lista: colaboradores, erro: erroColab } = normalizarColaboradores(colaboradoresTexto);
+    if (erroColab) {
+      setErro(erroColab);
+      return;
+    }
+
     setSalvando(true);
     try {
       const json = await chamarApi(`/api/feed-posts/${post.id}`, {
@@ -612,6 +634,7 @@ function EditarPost({
           caption,
           scheduledAt: scheduledAt.toISOString(),
           accountIds,
+          colaboradores,
         }),
       });
       onSalvo(json.post);
@@ -649,6 +672,8 @@ function EditarPost({
             className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
           />
         </label>
+
+        <CampoColaboradores value={colaboradoresTexto} onChange={setColaboradoresTexto} disabled={salvando} />
 
         <div>
           <span className="mb-1 block text-xs font-medium text-slate-500">
@@ -728,5 +753,36 @@ function MiniaturaMidia({ thumbnailDataUrl }: { thumbnailDataUrl: string | null 
         <path d="M21 15l-5.5-5.5a1.5 1.5 0 0 0-2.1 0L3 20" />
       </svg>
     </div>
+  );
+}
+
+// Campo de colaboradores (collab) — o @ é digitado a cada publicação.
+function CampoColaboradores({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (valor: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium text-slate-500">Colaborador / collab (opcional)</span>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        placeholder="@usuario (até 3, separados por vírgula)"
+        className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+      />
+      <span className="mt-1 block text-[11px] text-slate-400">
+        O convite de collab sai junto com a publicação; a outra conta precisa aceitar no Instagram. Se o Instagram recusar o convite, o post não sai e você recebe um e-mail.
+      </span>
+    </label>
   );
 }

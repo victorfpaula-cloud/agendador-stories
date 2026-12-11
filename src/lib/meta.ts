@@ -208,6 +208,21 @@ interface CriarContainerFeedParams {
   // Só fazem sentido pra mediaType === "REELS":
   shareToFeed?: boolean; // se também aparece na grade do feed, além da aba Reels
   coverUrl?: string; // capa customizada (opcional — sem isso o Instagram escolhe um frame do vídeo)
+  // @ (sem arroba) de quem recebe o convite de collab junto com a publicação.
+  colaboradores?: string[];
+}
+
+// Se o Instagram recusar a criação do post e havia colaboradores, deixa claro
+// no erro que o convite pode ser a causa (usuário digitado errado, conta que
+// não aceita convites...). O post NÃO sai sem o colaborador — o erro chega por
+// e-mail e dá pra corrigir.
+function comAvisoDeColaboradores(err: unknown, colaboradores?: string[]): unknown {
+  if (!colaboradores || colaboradores.length === 0 || !(err instanceof MetaApiError)) return err;
+  const lista = colaboradores.map((c) => `@${c}`).join(", ");
+  return new MetaApiError(
+    `${err.message} (Esta publicação convida colaborador(es): ${lista}. Confira se o @ está certo e se a conta aceita convites de collab.)`,
+    err.details
+  );
 }
 
 export async function criarContainerDeFeed({
@@ -218,6 +233,7 @@ export async function criarContainerDeFeed({
   caption,
   shareToFeed,
   coverUrl,
+  colaboradores,
 }: CriarContainerFeedParams): Promise<string> {
   const params: Record<string, string> = {
     access_token: pageAccessToken,
@@ -238,9 +254,14 @@ export async function criarContainerDeFeed({
   }
 
   if (caption) params.caption = caption;
+  if (colaboradores && colaboradores.length > 0) params.collaborators = JSON.stringify(colaboradores);
 
-  const json = await graphFetch(`/${igUserId}/media`, params, "POST");
-  return json.id as string;
+  try {
+    const json = await graphFetch(`/${igUserId}/media`, params, "POST");
+    return json.id as string;
+  } catch (err) {
+    throw comAvisoDeColaboradores(err, colaboradores);
+  }
 }
 
 export async function publicarPostFeed(params: CriarContainerFeedParams): Promise<string> {
@@ -295,6 +316,7 @@ interface PublicarCarrosselParams {
   pageAccessToken: string;
   itens: { mediaUrl: string; mediaType: "IMAGE" | "VIDEO" }[];
   caption?: string;
+  colaboradores?: string[];
 }
 
 export async function publicarPostCarrossel({
@@ -302,6 +324,7 @@ export async function publicarPostCarrossel({
   pageAccessToken,
   itens,
   caption,
+  colaboradores,
 }: PublicarCarrosselParams): Promise<string> {
   // Cria um container por item e espera CADA UM ficar pronto antes de seguir
   // pro próximo — o Instagram exige que todo item já esteja processado antes
@@ -325,8 +348,15 @@ export async function publicarPostCarrossel({
     access_token: pageAccessToken,
   };
   if (caption) params.caption = caption;
+  // No carrossel o convite vai no container "pai", não nos itens.
+  if (colaboradores && colaboradores.length > 0) params.collaborators = JSON.stringify(colaboradores);
 
-  const json = await graphFetch(`/${igUserId}/media`, params, "POST");
+  let json;
+  try {
+    json = await graphFetch(`/${igUserId}/media`, params, "POST");
+  } catch (err) {
+    throw comAvisoDeColaboradores(err, colaboradores);
+  }
   const containerId = json.id as string;
 
   await esperarContainerFicarPronto(containerId, pageAccessToken);

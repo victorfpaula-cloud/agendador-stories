@@ -1,3 +1,4 @@
+import { normalizarColaboradores } from "@/lib/colaboradores";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FeedMediaType, MediaType } from "@/types/database";
@@ -17,6 +18,11 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
 
   const caption = String(body?.caption ?? "");
+  // Colaboradores (collab): @ de até 3 contas convidadas na hora de publicar.
+  const { lista: colaboradores, erro: erroColab } = normalizarColaboradores(body?.colaboradores);
+  if (erroColab) {
+    return NextResponse.json({ erro: erroColab }, { status: 400 });
+  }
   // "Publicar agora": o horário vira o instante atual — o cron (a cada 5 min)
   // pega no próximo ciclo, já que publica tudo com scheduled_at <= agora.
   const publicarAgora = body?.publicarAgora === true;
@@ -77,6 +83,7 @@ export async function POST(req: NextRequest) {
         scheduled_at: scheduledAt,
         media_type: mediaType,
         share_to_feed: mediaType === "REELS", // Reels sempre aparece no feed também — sem precisar escolher
+        colaboradores,
       })
       .select("*")
       .single();

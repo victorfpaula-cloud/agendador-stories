@@ -1,3 +1,4 @@
+import { normalizarColaboradores } from "@/lib/colaboradores";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FeedPostMedia } from "@/types/database";
@@ -36,6 +37,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const caption = String(body?.caption ?? "");
+  const { lista: colaboradores, erro: erroColab } = normalizarColaboradores(body?.colaboradores);
+  if (erroColab) {
+    return NextResponse.json({ erro: erroColab }, { status: 400 });
+  }
   const scheduledAt = String(body?.scheduledAt ?? "");
   const accountIds: string[] = Array.isArray(body?.accountIds)
     ? body.accountIds.filter((x: unknown) => typeof x === "string" && x)
@@ -58,7 +63,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const { error: erroUpdate } = await admin
     .from("feed_posts")
-    .update({ caption, scheduled_at: scheduledAt })
+    .update({ caption, scheduled_at: scheduledAt, colaboradores })
     .eq("id", params.id);
 
   if (erroUpdate) {
