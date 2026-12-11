@@ -186,7 +186,11 @@ export async function publicarStory(params: CriarContainerParams): Promise<strin
   // reivindicar_publicacao), mas essa margem aqui reduz a chance de precisar
   // dessa rede de segurança: 40s de espera deixa ~20s de folga real pro
   // resto da função terminar a tempo de registrar o que aconteceu.
-  await esperarContainerFicarPronto(containerId, params.pageAccessToken, 40_000);
+  //
+  // Em 12/2026 a função passou a poder rodar até 300s (maxDuration=300), então a
+  // espera subiu pra 120s — vídeo grande (dezenas de MB) demora mais pro
+  // Instagram processar, e com 40s dava "tempo esgotado" à toa.
+  await esperarContainerFicarPronto(containerId, params.pageAccessToken, 120_000);
 
   return publicarContainer(params.igUserId, containerId, params.pageAccessToken);
 }

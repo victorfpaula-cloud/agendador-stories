@@ -28,9 +28,10 @@ function formatarDataHoraSaoPaulo(iso: string): string {
 // conta e entra no e-mail. Contas que já publicaram com sucesso não são
 // re-tentadas.
 const LIMITE_TENTATIVAS = 3;
-// A função da Vercel morre aos 60s: o cross-post só roda enquanto sobrar folga
-// até esse orçamento.
-const ORCAMENTO_EXECUCAO_MS = 50_000;
+// A função da Vercel morre aos 300s (maxDuration de /api/cron/publicar-tudo; era
+// 60s até 12/2026): o cross-post só roda enquanto sobrar folga até esse
+// orçamento, que deixa ~50s de margem pra registrar o resultado.
+const ORCAMENTO_EXECUCAO_MS = 250_000;
 
 export async function executarPublicarFeed(admin: ReturnType<typeof createAdminClient>) {
   const agoraISO = new Date().toISOString();

@@ -8,7 +8,9 @@ import { executarPublicarStoriesSemanal } from "@/lib/engines/publicarStoriesSem
 // min de verdade — ver comentário lá). Esta rota continua existindo pra
 // debug/retry manual isolado.
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// 300s (era 60s): vídeos grandes demoram pro Instagram processar; com 60s a Vercel
+// matava a função no meio e o post ficava preso em 'publicando'.
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   return executar(req);

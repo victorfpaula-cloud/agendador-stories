@@ -8,6 +8,8 @@ import { executarPublicarFeed } from "@/lib/engines/publicarFeed";
 // de 5 em 5 min de verdade). Esta rota continua existindo pra debug/retry
 // manual isolado.
 export const dynamic = "force-dynamic";
+// Mesmo tempo da rota combinada: o motor do feed assume até 300s (ver publicarFeed.ts).
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   return executar(req);

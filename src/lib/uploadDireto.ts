@@ -68,6 +68,15 @@ export async function enviarMidiaDireto(
   ]);
 
   if (error) {
+    // O armazenamento (Supabase) recusa arquivo acima do limite global de envio
+    // do projeto — mensagem clara em vez do texto técnico em inglês.
+    if (/exceed|maximum allowed size|too large|payload|413/i.test(error.message || "")) {
+      const mb = Math.round(file.size / 1_048_576);
+      throw new Error(
+        `Esse arquivo (${mb} MB) passou do limite de tamanho de envio do armazenamento. ` +
+          "O limite se ajusta em Supabase → Storage → Settings (Upload file size limit), ou comprima o vídeo."
+      );
+    }
     throw new Error(`Falha ao enviar o arquivo: ${error.message}`);
   }
 
