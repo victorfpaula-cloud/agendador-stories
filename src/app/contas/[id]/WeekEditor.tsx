@@ -227,6 +227,24 @@ const fmtDia = (iso: string) => {
 const fmtHora = (iso: string) =>
   new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
+// Agendamento por período: mesmo teto do servidor (ver /api/accounts/[id]/story-unico).
+const MAX_DIAS_PERIODO = 60;
+
+// Quantos dias há de `de` até `ate`, contando os dois (AAAA-MM-DD). Passa de
+// meio-dia UTC pra nunca errar por fuso/horário de verão.
+function diasEntre(de: string, ate: string): number | null {
+  const dif = (Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86_400_000;
+  return Number.isNaN(dif) ? null : Math.round(dif) + 1;
+}
+
+// "Hoje" em São Paulo, como AAAA-MM-DD — pro calendário não deixar escolher
+// dia que já passou.
+function hojeLocalISO(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(
+    new Date()
+  );
+}
+
 // Nova "aba" ao lado do domingo: um Story com data/horário e de 1 a 7 dias
 // seguidos (posta uma vez por dia nesse horário e depois para).
 function AgendamentoUnico({
@@ -245,9 +263,14 @@ function AgendamentoUnico({
   const [data, setData] = useState("");
   const [hora, setHora] = useState("");
   const [dias, setDias] = useState(1);
+  // "dias" = N dias seguidos a partir da data; "periodo" = de uma data até outra.
+  const [modo, setModo] = useState<"dias" | "periodo">("dias");
+  const [ate, setAte] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
+
+  const totalPeriodo = modo === "periodo" && data && ate ? diasEntre(data, ate) : null;
 
   async function agendar() {
     setErro(null);
@@ -255,6 +278,20 @@ function AgendamentoUnico({
     if (!file || !data || !hora) {
       setErro("Escolha a mídia, a data e o horário.");
       return;
+    }
+    if (modo === "periodo") {
+      if (!ate) {
+        setErro("Escolha a data final do período.");
+        return;
+      }
+      if (totalPeriodo === null || totalPeriodo < 1) {
+        setErro("A data final precisa ser igual ou depois da data inicial.");
+        return;
+      }
+      if (totalPeriodo > MAX_DIAS_PERIODO) {
+        setErro(`O período pode ter no máximo ${MAX_DIAS_PERIODO} dias.`);
+        return;
+      }
     }
     if (!(await confirmarProporcaoStory([file]))) return;
     setEnviando(true);
@@ -265,7 +302,12 @@ function AgendamentoUnico({
       const json = await chamarApi(`/api/accounts/${accountId}/story-unico`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data, hora, dias, media: { ...media, thumbnailDataUrl } }),
+        body: JSON.stringify({
+          data,
+          hora,
+          ...(modo === "periodo" ? { ate } : { dias }),
+          media: { ...media, thumbnailDataUrl },
+        }),
       });
       onCriado(json.linhas as UnicoLinha[]);
       setFile(null);
@@ -273,6 +315,7 @@ function AgendamentoUnico({
       setData("");
       setHora("");
       setDias(1);
+      setAte("");
       setOk(true);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao agendar.");
@@ -302,7 +345,8 @@ function AgendamentoUnico({
     <section className="rounded-xl2 bg-white p-4 shadow-sm ring-1 ring-brand-200">
       <h2 className="mb-1 font-semibold text-slate-900">Agendamento Único</h2>
       <p className="mb-3 text-xs text-slate-500">
-        Um Story em uma data específica, repetido de 1 a 7 dias seguidos no mesmo horário. Depois disso, não posta mais.
+        Um Story em uma data específica, repetido de 1 a 7 dias seguidos — ou por período, de uma data até outra, todos
+        os dias no mesmo horário. Depois disso, não posta mais.
       </p>
 
       <div className="space-y-2">
@@ -314,26 +358,71 @@ function AgendamentoUnico({
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           className="block w-full text-xs text-slate-500 file:mr-2 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-brand-700"
         />
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-xs font-medium">
+          {([
+            ["dias", "Dias seguidos"],
+            ["periodo", "Por período"],
+          ] as const).map(([valor, rotulo]) => (
+            <button
+              key={valor}
+              type="button"
+              onClick={() => setModo(valor)}
+              disabled={enviando}
+              className={`rounded-md px-2 py-1.5 transition ${modo === valor ? "bg-white text-brand-700 shadow-sm" : "text-slate-500"}`}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-xs text-slate-500">
-            Data
-            <input type="date" value={data} onChange={(e) => setData(e.target.value)} disabled={enviando} className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
+            {modo === "periodo" ? "De (data inicial)" : "Data"}
+            <input
+              type="date"
+              value={data}
+              min={hojeLocalISO()}
+              onChange={(e) => setData(e.target.value)}
+              disabled={enviando}
+              className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+            />
           </label>
           <label className="block text-xs text-slate-500">
             Horário
             <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} disabled={enviando} className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
           </label>
         </div>
-        <label className="block text-xs text-slate-500">
-          Quantos dias seguidos
-          <select value={dias} onChange={(e) => setDias(Number(e.target.value))} disabled={enviando} className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-              <option key={n} value={n}>
-                {n === 1 ? "1 dia (só nessa data)" : `${n} dias seguidos`}
-              </option>
-            ))}
-          </select>
-        </label>
+        {modo === "periodo" ? (
+          <>
+            <label className="block text-xs text-slate-500">
+              Até (data final, inclusive)
+              <input
+                type="date"
+                value={ate}
+                min={data || hojeLocalISO()}
+                onChange={(e) => setAte(e.target.value)}
+                disabled={enviando}
+                className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+              />
+            </label>
+            {totalPeriodo !== null && totalPeriodo >= 1 && hora && (
+              <p className="rounded-md bg-brand-50 px-2.5 py-1.5 text-xs text-brand-700">
+                Vai postar <strong>{totalPeriodo} {totalPeriodo === 1 ? "Story" : "Stories"}</strong>: de {fmtDia(data)} a{" "}
+                {fmtDia(ate)}, todos os dias às {hora}.
+              </p>
+            )}
+          </>
+        ) : (
+          <label className="block text-xs text-slate-500">
+            Quantos dias seguidos
+            <select value={dias} onChange={(e) => setDias(Number(e.target.value))} disabled={enviando} className="mt-0.5 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+              {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? "1 dia (só nessa data)" : `${n} dias seguidos`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button type="button" onClick={agendar} disabled={enviando} className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
           {enviando ? "Agendando…" : "Agendar"}
         </button>
