@@ -164,9 +164,24 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
       }
 
       // Convite de collab: não convida a própria conta (ela é a autora do post).
-      const colaboradores = ((post.colaboradores ?? []) as string[]).filter(
+      const colaboradoresPedidos = ((post.colaboradores ?? []) as string[]).filter(
         (u) => u !== (conta.ig_username ?? "").toLowerCase()
       );
+      // O collab nunca pode travar o post: se o Instagram recusar o convite, o
+      // post sai sem ele (ver criarContainerComColaboradores) e o Victor é
+      // avisado por e-mail. E na ÚLTIMA tentativa (se as anteriores falharam
+      // por qualquer motivo) o convite é retirado, pro post sair mesmo assim.
+      const ultimaTentativa = (contaAlvo.tentativas ?? 0) + 1 >= LIMITE_TENTATIVAS;
+      const colaboradores = ultimaTentativa ? [] : colaboradoresPedidos;
+      const semColab: { motivo: string | null } = {
+        motivo:
+          ultimaTentativa && colaboradoresPedidos.length > 0
+            ? "as tentativas anteriores de publicar falharam, então na última o convite foi retirado pro post sair"
+            : null,
+      };
+      const aoRecusarColaboradores = (motivo: string) => {
+        semColab.motivo = `o Instagram recusou o convite (${motivo})`;
+      };
 
       try {
         const igMediaId =
@@ -177,6 +192,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
                 itens: midiasComUrl.map((m) => ({ mediaUrl: m.media_url, mediaType: m.media_type })),
                 caption: post.caption,
                 colaboradores,
+                aoRecusarColaboradores,
               })
             : await publicarPostFeed({
                 igUserId: conta.ig_user_id,
@@ -186,6 +202,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
                 caption: post.caption,
                 shareToFeed: post.media_type === "REELS" ? post.share_to_feed : undefined,
                 colaboradores,
+                aoRecusarColaboradores,
               });
 
         await admin
@@ -199,6 +216,18 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
           .eq("id", contaAlvo.id);
 
         algumSucesso = true;
+
+        // Saiu sem o collab: avisa pra convidar na mão pelo app do Instagram.
+        if (semColab.motivo && colaboradoresPedidos.length > 0) {
+          await enviarEmail({
+            assunto: `Post publicado SEM collab — ${conta.name}`,
+            corpo:
+              `A publicação de ${formatarDataHoraSaoPaulo(post.scheduled_at)} na conta "${conta.name}" foi ao ar, ` +
+              `mas SEM o convite de collab para ${colaboradoresPedidos.map((c) => `@${c}`).join(", ")}: ${semColab.motivo}.\n\n` +
+              `Pra convidar: abra o post no Instagram, toque em Editar, depois em Marcar pessoas e Convidar colaborador. ` +
+              `Confira também se o @ está certo e se a conta aceita convites de collab.`,
+          });
+        }
 
         // Cross-post pro Facebook: best-effort, só depois que o Instagram já
         // saiu de verdade (e depois do status do post ser salvo). Uma falha

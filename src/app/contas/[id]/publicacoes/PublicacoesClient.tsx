@@ -781,7 +781,7 @@ function CampoColaboradores({
         className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
       />
       <span className="mt-1 block text-[11px] text-slate-400">
-        O convite de collab sai junto com a publicação; a outra conta precisa aceitar no Instagram. Se o Instagram recusar o convite, o post não sai e você recebe um e-mail.
+        O convite de collab sai junto com a publicação; a outra conta precisa aceitar no Instagram. Se o Instagram recusar o convite, o post sai normalmente, sem o collab, e você recebe um e-mail avisando.
       </span>
     </label>
   );
