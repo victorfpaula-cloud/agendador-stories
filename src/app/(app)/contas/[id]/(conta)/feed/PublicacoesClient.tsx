@@ -5,7 +5,8 @@ import { enviarMidiaDireto } from "@/lib/uploadDireto";
 import { gerarThumbnail } from "@/lib/thumbnail";
 import { confirmarProporcaoFeed } from "@/lib/proporcao";
 import { prepararImagem } from "@/lib/imagemCliente";
-import ChaveFacebook from "../ChaveFacebook";
+import Sheet from "@/components/ui/Sheet";
+import { IconeMaisSinal } from "@/components/ui/Icones";
 import CampoDataHora from "./CampoDataHora";
 import { normalizarColaboradores } from "@/lib/colaboradores";
 import type { FeedPostComDetalhes, FeedPostStatus } from "@/types/database";
@@ -85,17 +86,16 @@ export default function PublicacoesClient({
   accounts,
   defaultAccountId,
   initialPosts,
-  crossPostFacebookInicial,
+  abrirNovoInicial = false,
 }: {
   accounts: Conta[];
   defaultAccountId?: string;
   initialPosts: FeedPostComDetalhes[];
-  // undefined só se a página não souber a conta atual (não deveria
-  // acontecer na prática — essa tela sempre é aberta de dentro de uma
-  // conta). Ver ContaTabs/page.tsx.
-  crossPostFacebookInicial?: boolean;
+  // Vem do botão "+" (criação rápida): já abre a folha de novo post.
+  abrirNovoInicial?: boolean;
 }) {
   const [posts, setPosts] = useState<FeedPostComDetalhes[]>(initialPosts);
+  const [folhaAberta, setFolhaAberta] = useState(abrirNovoInicial);
 
   function aoCriar(post: FeedPostComDetalhes) {
     setPosts((atual) =>
@@ -115,40 +115,47 @@ export default function PublicacoesClient({
     setPosts((atual) => atual.filter((p) => p.id !== id));
   }
 
-  return (
-    <div className="space-y-8">
-      {defaultAccountId && crossPostFacebookInicial !== undefined && (
-        <ChaveFacebook
-          accountId={defaultAccountId}
-          campo="cross_post_facebook"
-          titulo="Cross-post pro Facebook"
-          descricao="Publicar automaticamente também no Feed da Página do Facebook vinculada (foto, Reels e carrossel só de fotos)."
-          valorInicial={crossPostFacebookInicial}
-        />
-      )}
+  // Três grupos: o que ainda vai sair, o que falhou e o que já foi ao ar.
+  const agendadas = posts.filter((p) => p.status === "pending" || p.status === "publishing");
+  const comErro = posts.filter((p) => p.status === "error");
+  const publicadas = posts.filter((p) => p.status === "success");
 
-      <ComporPost accounts={accounts} defaultAccountId={defaultAccountId} onCriado={aoCriar} />
-
+  function grupo(titulo: string, lista: FeedPostComDetalhes[]) {
+    return (
       <div>
-        <h2 className="mb-3 text-sm font-semibold text-slate-700">Agendadas</h2>
-        {posts.length === 0 ? (
-          <div className="rounded-xl2 border-2 border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-            Nenhuma publicação agendada ainda.
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {posts.map((post) => (
-              <CardPost
-                key={post.id}
-                post={post}
-                accounts={accounts}
-                onAtualizado={aoAtualizar}
-                onExcluido={aoExcluir}
-              />
-            ))}
-          </div>
-        )}
+        <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500">{titulo}</h2>
+        <div className="space-y-2">
+          {lista.map((post) => (
+            <CardPost key={post.id} post={post} accounts={accounts} onAtualizado={aoAtualizar} onExcluido={aoExcluir} />
+          ))}
+        </div>
       </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <button
+        type="button"
+        onClick={() => setFolhaAberta(true)}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 px-4 py-3 text-sm font-semibold text-white hover:bg-brand-700"
+      >
+        <IconeMaisSinal className="h-5 w-5" />
+        Novo post
+      </button>
+
+      <Sheet aberta={folhaAberta} onFechar={() => setFolhaAberta(false)} titulo="Novo post" manterMontada>
+        <ComporPost accounts={accounts} defaultAccountId={defaultAccountId} onCriado={aoCriar} aoConcluir={() => setFolhaAberta(false)} />
+      </Sheet>
+
+      {posts.length === 0 && (
+        <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500">
+          Nenhuma publicação ainda. Toque em Novo post para agendar a primeira.
+        </div>
+      )}
+      {agendadas.length > 0 && grupo("Agendadas", agendadas)}
+      {comErro.length > 0 && grupo("Precisam de atenção", comErro)}
+      {publicadas.length > 0 && grupo("Publicadas", publicadas)}
     </div>
   );
 }
@@ -157,10 +164,13 @@ function ComporPost({
   accounts,
   defaultAccountId,
   onCriado,
+  aoConcluir,
 }: {
   accounts: Conta[];
   defaultAccountId?: string;
   onCriado: (post: FeedPostComDetalhes) => void;
+  // Chamado quando a confirmação de "publicação criada" é dispensada.
+  aoConcluir?: () => void;
 }) {
   const [files, setFiles] = useState<File[]>([]);
   const [caption, setCaption] = useState("");
@@ -270,9 +280,7 @@ function ComporPost({
   }
 
   return (
-    <div className="rounded-xl2 bg-white p-5 shadow-sm ring-1 ring-slate-200">
-      <h2 className="mb-4 text-sm font-semibold text-slate-700">Nova publicação</h2>
-
+    <div>
       <div className="space-y-3">
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-500">Foto(s) ou vídeo</span>
@@ -394,7 +402,10 @@ function ComporPost({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setSucesso(null)}
+          onClick={() => {
+            setSucesso(null);
+            aoConcluir?.();
+          }}
         >
           <div className="w-full max-w-sm rounded-xl2 bg-white p-6 text-center shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-2xl text-green-600">✓</div>
@@ -409,7 +420,10 @@ function ComporPost({
             <button
               type="button"
               autoFocus
-              onClick={() => setSucesso(null)}
+              onClick={() => {
+                setSucesso(null);
+                aoConcluir?.();
+              }}
               className="mt-4 w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
             >
               OK

@@ -45,14 +45,17 @@ export default function CicloClient({
   accountId,
   initialCategorias,
   initialContagens,
+  abrirNovaInicial = false,
 }: {
   accountId: string;
   initialCategorias: CategoriaComHorarios[];
   initialContagens: Record<string, Contagem>;
+  // Vem do botão "+" (criação rápida): já abre o formulário de nova categoria.
+  abrirNovaInicial?: boolean;
 }) {
   const [categorias, setCategorias] = useState<CategoriaComHorarios[]>(initialCategorias);
   const [contagens, setContagens] = useState<Record<string, Contagem>>(initialContagens);
-  const [criando, setCriando] = useState(false);
+  const [criando, setCriando] = useState(abrirNovaInicial);
   const [nomeNovo, setNomeNovo] = useState("");
   const [salvandoNovo, setSalvandoNovo] = useState(false);
   const [erroNovo, setErroNovo] = useState<string | null>(null);

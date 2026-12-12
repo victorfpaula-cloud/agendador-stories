@@ -1,22 +1,15 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Account, StoryCicloCategoria } from "@/types/database";
-import ContaTabs from "../ContaTabs";
-import StoryWeather from "./StoryWeather";
+import type { StoryCicloCategoria } from "@/types/database";
 import CicloClient, { type CategoriaComHorarios, type Contagem } from "./CicloClient";
 
 // Story Engine: banco de imagens/vídeos por categoria, que gira sem repetir.
-// Módulo isolado do AutoFeed — tabelas, rotas e crons próprios,
-// sem nenhum ponto de contato por baixo dos panos (ver src/lib para os dois
-// robôs: /api/cron/gerar-stories-ciclo e /api/cron/publicar-stories-ciclo).
+// Módulo isolado do AutoFeed — tabelas, rotas e crons próprios, sem nenhum
+// ponto de contato por baixo dos panos (ver src/lib para os dois robôs:
+// /api/cron/gerar-stories-ciclo e /api/cron/publicar-stories-ciclo).
 export const dynamic = "force-dynamic";
 
-export default async function StoryCicloPage({ params }: { params: { id: string } }) {
+export default async function StoryEnginePage({ params, searchParams }: { params: { id: string }; searchParams: { nova?: string } }) {
   const admin = createAdminClient();
-
-  const { data: conta } = await admin.from("accounts").select("*").eq("id", params.id).maybeSingle();
-  if (!conta) notFound();
 
   const { data: categorias, error } = await admin
     .from("story_ciclo_categoria")
@@ -42,32 +35,24 @@ export default async function StoryCicloPage({ params }: { params: { id: string 
   }
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
-      <ContaTabs accountId={(conta as Account).id}>
-        <div>
-          <Link href="/contas" className="text-sm text-slate-500 hover:underline">
-            ← Todas as contas
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold text-slate-900">{(conta as Account).name}</h1>
-          <p className="text-sm text-slate-500">
-            Cada categoria gira as próprias imagens sem repetir: sempre publica a que está há mais tempo sem uso.
-          </p>
-        </div>
-      </ContaTabs>
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-brand-50 px-4 py-3 text-sm text-slate-700">
+        <strong className="text-brand-700">Como funciona.</strong> Você cria categorias e coloca as fotos e vídeos. O sistema publica uma por horário,
+        sempre a que está há mais tempo sem uso, e recomeça sozinho quando acabam.
+      </div>
 
       {error && (
-        <div className="mb-6 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">
+        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">
           Não consegui carregar as categorias ({error.message}).
         </div>
       )}
-
-      <StoryWeather accountId={params.id} />
 
       <CicloClient
         accountId={params.id}
         initialCategorias={(categorias ?? []) as CategoriaComHorarios[]}
         initialContagens={contagens}
+        abrirNovaInicial={searchParams.nova === "1"}
       />
-    </main>
+    </div>
   );
 }

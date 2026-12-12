@@ -11,6 +11,6 @@ export default async function Home() {
   if (!session) {
     redirect("/login");
   } else {
-    redirect("/contas");
+    redirect("/hoje");
   }
 }

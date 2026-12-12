@@ -4,8 +4,9 @@ import { calcularResumoSemanal } from "@/lib/resumoDoDia";
 import { carregarDiasFechados } from "@/lib/diasFechados";
 import { buscarStoryEngineHoje } from "@/lib/storyCicloResumo";
 import type { ContaPublica } from "@/types/database";
-import LogoutButton from "./LogoutButton";
-import ListaContas, { type ResumoDoDia } from "./ListaContas";
+import ListaContas from "./ListaContas";
+import Cabecalho from "@/components/ui/Cabecalho";
+import type { ResumoDoDia } from "@/components/conta/ProgressoDoDia";
 
 export const dynamic = "force-dynamic";
 
@@ -49,16 +50,8 @@ export default async function ContasPage({
   );
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
-      <div className="mb-8 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Suas contas</h1>
-          <p className="text-sm text-slate-500">
-            Escolha uma conta pra ver e editar a rotina semanal de Stories.
-          </p>
-        </div>
-        <LogoutButton />
-      </div>
+    <main className="mx-auto max-w-3xl px-4 py-6 md:py-10">
+      <Cabecalho titulo="Contas" subtitulo="Escolha uma conta para ver o dia dela e editar as publicações." />
 
       {searchParams.erro && (
         <div className="mb-6 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">

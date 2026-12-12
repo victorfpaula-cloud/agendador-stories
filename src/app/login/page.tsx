@@ -26,7 +26,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push("/contas");
+    router.push("/hoje");
     router.refresh();
   }
 
@@ -36,8 +36,8 @@ export default function LoginPage() {
         onSubmit={entrar}
         className="w-full max-w-sm rounded-xl2 bg-white p-8 shadow-sm ring-1 ring-slate-200"
       >
-        <h1 className="mb-1 text-xl font-semibold text-slate-900">Agendador de Stories</h1>
-        <p className="mb-6 text-sm text-slate-500">Entre para gerenciar seus agendamentos.</p>
+        <h1 className="mb-1 text-xl font-semibold tracking-tight text-ink">Social <span className="text-brand-600">Base</span></h1>
+        <p className="mb-6 text-sm text-slate-500">Entre para gerenciar suas publicações.</p>
 
         <label className="mb-1 block text-sm font-medium text-slate-700">E-mail</label>
         <input
