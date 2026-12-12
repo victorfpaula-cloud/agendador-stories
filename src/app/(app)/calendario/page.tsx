@@ -40,7 +40,7 @@ export default async function CalendarioPage({ searchParams }: { searchParams: {
   const tituloMes = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC", month: "long", year: "numeric" }).format(new Date(`${dia}T12:00:00Z`));
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6 md:py-10">
+    <main className="mx-auto max-w-3xl px-4 lg:max-w-5xl py-6 md:py-10">
       <Cabecalho titulo="Calendário" subtitulo={tituloMes.charAt(0).toUpperCase() + tituloMes.slice(1) + " · todas as contas"} />
 
       <nav className="mb-4 flex items-center gap-1 rounded-2xl bg-white p-2 shadow-sm ring-1 ring-slate-200/70" aria-label="Semana">

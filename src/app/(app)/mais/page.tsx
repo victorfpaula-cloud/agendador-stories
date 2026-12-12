@@ -15,7 +15,7 @@ export default async function MaisPage() {
   const contas = (data ?? []) as { id: string; name: string; ig_username: string | null; avatar_url: string | null }[];
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6 md:py-10">
+    <main className="mx-auto max-w-3xl px-4 lg:max-w-5xl py-6 md:py-10">
       <Cabecalho titulo="Mais" />
 
       <div className="space-y-6">

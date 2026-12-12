@@ -33,7 +33,7 @@ export default async function HojePage() {
   const dataExtenso = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6 md:py-10">
+    <main className="mx-auto max-w-3xl px-4 lg:max-w-5xl py-6 md:py-10">
       <AtualizaSozinho />
       <Cabecalho titulo="Hoje" subtitulo={dataExtenso.charAt(0).toUpperCase() + dataExtenso.slice(1)} />
 

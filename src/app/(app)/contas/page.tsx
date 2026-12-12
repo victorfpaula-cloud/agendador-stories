@@ -50,7 +50,7 @@ export default async function ContasPage({
   );
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6 md:py-10">
+    <main className="mx-auto max-w-3xl px-4 lg:max-w-5xl py-6 md:py-10">
       <Cabecalho titulo="Contas" subtitulo="Escolha uma conta para ver o dia dela e editar as publicações." />
 
       {searchParams.erro && (

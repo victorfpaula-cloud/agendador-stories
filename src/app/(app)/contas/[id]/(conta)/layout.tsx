@@ -25,7 +25,7 @@ export default async function LayoutDaConta({ children, params }: { children: Re
   const base = `/contas/${conta.id}`;
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6 md:py-10">
+    <main className="mx-auto max-w-3xl px-4 lg:max-w-5xl py-6 md:py-10">
       <Link href="/contas" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-700">
         <IconeSetaEsquerda className="h-4 w-4" />
         Contas
