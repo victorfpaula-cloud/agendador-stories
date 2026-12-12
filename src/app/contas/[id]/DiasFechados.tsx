@@ -12,7 +12,7 @@ function formatar(dia: string): string {
 }
 
 // Dias em que a conta fica FECHADA: nesses dias não publica nada — nem
-// Stories (semanal, Story Engine, AutoStory) nem Feed. No dia seguinte volta
+// Stories (semanal, Story Engine, datas especiais) nem Feed. No dia seguinte volta
 // ao normal sozinha. Aparece embaixo das abas, em todas as telas da conta.
 export default function DiasFechados({ accountId }: { accountId: string }) {
   const api = `/api/accounts/${accountId}/dias-fechados`;
@@ -94,7 +94,7 @@ export default function DiasFechados({ accountId }: { accountId: string }) {
       {aberto && (
         <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
           <p className="text-xs text-slate-500">
-            Nesse dia a conta <strong>não publica nada</strong>: nem Stories (semanal, Story Engine, AutoStory) nem Feed. No dia seguinte volta ao normal.
+            Nesse dia a conta <strong>não publica nada</strong>: nem Stories (semanal, Story Engine, datas especiais) nem Feed. No dia seguinte volta ao normal.
           </p>
           <div className="flex flex-wrap gap-2">
             <input

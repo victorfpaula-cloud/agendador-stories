@@ -89,7 +89,7 @@ async function escolherItem(admin: Admin, accountId: string, tipo: "chuva" | "ca
 }
 
 // Regra do Victor: o Story Weather só sai se a conta JÁ publicou alguma coisa
-// hoje em qualquer setor (Stories semanais, Story Engine, AutoStory, Agendamento
+// hoje em qualquer setor (Stories semanais, Story Engine, Agendamento
 // Único, Feed/Reels). Sem nenhuma publicação no dia = provavelmente fechado.
 // O próprio Story Weather não conta. Na dúvida (erro de leitura), não publica.
 export async function contaPublicouHoje(admin: Admin, accountId: string, dia: string): Promise<boolean> {

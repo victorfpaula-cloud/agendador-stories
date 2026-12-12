@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { enviarMidiaDireto } from "@/lib/uploadDireto";
 import { gerarThumbnail } from "@/lib/thumbnail";
 import { confirmarProporcaoFeed } from "@/lib/proporcao";
-import { marcarComoGeradaPorIA, prepararImagem } from "@/lib/imagemCliente";
+import { prepararImagem } from "@/lib/imagemCliente";
 import ChaveFacebook from "../ChaveFacebook";
 import CampoDataHora from "./CampoDataHora";
 import { normalizarColaboradores } from "@/lib/colaboradores";
@@ -86,7 +86,6 @@ export default function PublicacoesClient({
   defaultAccountId,
   initialPosts,
   crossPostFacebookInicial,
-  imagemInicialUrl,
 }: {
   accounts: Conta[];
   defaultAccountId?: string;
@@ -95,8 +94,6 @@ export default function PublicacoesClient({
   // acontecer na prática — essa tela sempre é aberta de dentro de uma
   // conta). Ver ContaTabs/page.tsx.
   crossPostFacebookInicial?: boolean;
-  // Vem do botão "Usar no Feed" do Gerador de imagens.
-  imagemInicialUrl?: string;
 }) {
   const [posts, setPosts] = useState<FeedPostComDetalhes[]>(initialPosts);
 
@@ -130,7 +127,7 @@ export default function PublicacoesClient({
         />
       )}
 
-      <ComporPost accounts={accounts} defaultAccountId={defaultAccountId} onCriado={aoCriar} imagemInicialUrl={imagemInicialUrl} />
+      <ComporPost accounts={accounts} defaultAccountId={defaultAccountId} onCriado={aoCriar} />
 
       <div>
         <h2 className="mb-3 text-sm font-semibold text-slate-700">Agendadas</h2>
@@ -160,32 +157,12 @@ function ComporPost({
   accounts,
   defaultAccountId,
   onCriado,
-  imagemInicialUrl,
 }: {
   accounts: Conta[];
   defaultAccountId?: string;
   onCriado: (post: FeedPostComDetalhes) => void;
-  imagemInicialUrl?: string;
 }) {
   const [files, setFiles] = useState<File[]>([]);
-
-  // Imagem vinda do Gerador de imagens: baixa e já deixa selecionada.
-  useEffect(() => {
-    if (!imagemInicialUrl) return;
-    let cancelado = false;
-    fetch(imagemInicialUrl)
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error("falhou"))))
-      .then((blob) => {
-        if (cancelado) return;
-        setFiles([marcarComoGeradaPorIA(new File([blob], "imagem-ia.jpg", { type: blob.type || "image/jpeg" }))]);
-      })
-      .catch(() => {
-        if (!cancelado) setErro("Não consegui carregar a imagem do gerador. Baixe e selecione manualmente.");
-      });
-    return () => {
-      cancelado = true;
-    };
-  }, [imagemInicialUrl]);
   const [caption, setCaption] = useState("");
   // Colaboradores (collab): @ digitados a cada publicação (até 3).
   const [colaboradoresTexto, setColaboradoresTexto] = useState("");

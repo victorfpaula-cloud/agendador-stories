@@ -6,7 +6,7 @@ import { carregarDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
 // Geração de Stories do Story Engine (banco de imagens por categoria, gira
 // sem repetir) — pra cada horário ativo cujo dia da semana de hoje bate com
 // os dias marcados na categoria, chama a função gerar_story_ciclo do banco
-// (ver supabase/story-ciclo.sql). Diferente do AutoStory, aqui não baixa
+// (ver supabase/story-ciclo.sql). Aqui não baixa
 // nada de lugar nenhum — a mídia já está no nosso Storage desde o upload —
 // então essa etapa é só banco de dados, rápida e barata mesmo rodando com
 // frequência. Extraído de /api/cron/gerar-stories-ciclo pra poder ser

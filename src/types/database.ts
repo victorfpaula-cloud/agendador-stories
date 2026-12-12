@@ -176,31 +176,8 @@ export interface DriveExecucao {
   created_at: string;
 }
 
-// ---------- Story Automático via Drive (sub-módulo irmão do de cima, mas pra Stories) ----------
-// Sem carrossel (Instagram não tem isso pra Story) e sem legenda. Desde
-// 17/09/2026 não guarda mais horário nenhum aqui — cada arquivo do Drive
-// carrega o seu próprio horário embutido no nome (que vem do assunto do
-// e-mail que o Google Apps Script processa), ver
-// src/lib/storyDriveIngestao.ts e supabase/story-drive-horario-do-assunto.sql.
-export interface StoryDriveConfig {
-  account_id: string;
-  pasta_drive_id: string | null;
-  updated_at: string;
-}
-
-export type StoryDriveExecucaoResultado = "sem_config" | "sem_pasta" | "ja_existe" | "stories_criados" | "erro";
-
-export interface StoryDriveExecucao {
-  id: string;
-  account_id: string | null;
-  executado_em: string;
-  resultado: StoryDriveExecucaoResultado;
-  detalhe: string | null;
-  created_at: string;
-}
-
 // ---------- Story Engine (banco de imagens por categoria, gira sem repetir) ----------
-// Módulo isolado de AutoFeed/AutoStory — pedido explícito do Victor pra não
+// Módulo isolado do AutoFeed — pedido explícito do Victor pra não
 // misturar por baixo dos panos. Cada categoria já é o "slot": tem nome,
 // dias da semana ativos, uma lista de horários e uma galeria de
 // imagens/vídeos que o robô escolhe (sempre a que está há mais tempo sem
@@ -261,76 +238,5 @@ export interface StoryCicloPost {
   // /api/cron/publicar-stories-ciclo).
   tentativas: number;
   published_at: string | null;
-  created_at: string;
-}
-
-export type StoryPostStatus = "pending" | "publishing" | "success" | "error";
-
-// Um Story criado automaticamente a partir do Drive — cada linha é uma
-// publicação de Story independente (nunca agrupada em carrossel). `dia` é
-// sempre preenchido (o dia da pasta do Drive lida); `scheduled_at` só depois
-// que um horário existir — automático (nome do arquivo) ou definido à mão
-// por Victor na lista de "Stories de hoje" quando vem faltando (status vira
-// "error" nesse caso até ele preencher). `drive_file_id` identifica o
-// arquivo de origem no Drive, pra nunca duplicar o mesmo arquivo processado
-// de novo (ver índice único em story_posts_account_drive_file_unique).
-export interface StoryPost {
-  id: string;
-  account_id: string;
-  dia: string; // "AAAA-MM-DD"
-  scheduled_at: string | null;
-  drive_file_id: string | null;
-  media_url: string | null;
-  media_path: string | null;
-  media_type: MediaType;
-  thumbnail_data_url: string | null;
-  source: "drive";
-  status: StoryPostStatus;
-  ig_media_id: string | null;
-  error_message: string | null;
-  // Quantas vezes já tentou publicar esse Story — só marca "error" (e
-  // manda e-mail) depois de esgotar (ver LIMITE_TENTATIVAS em
-  // /api/cron/publicar-stories-drive).
-  tentativas: number;
-  published_at: string | null;
-  created_at: string;
-}
-
-// Gerador de imagens (Nano Banana). O logo da marca é colado por cima da
-// imagem pronta pelo servidor — nunca passa pelo modelo.
-export interface GeradorMarca {
-  account_id: string;
-  logo_path: string | null;
-  logo_posicao: "superior-esquerdo" | "superior-direito" | "inferior-esquerdo" | "inferior-direito" | "inferior-centro" | "superior-centro" | "centro";
-  logo_tamanho_pct: number;
-  logo_margem_pct: number;
-  estilo: string;
-  updated_at: string;
-}
-
-export interface ImagemGerada {
-  id: string;
-  account_id: string;
-  storage_path: string;
-  url: string;
-  formato: "story" | "feed" | "quadrado" | "paisagem";
-  modelo: string;
-  modo: "criar" | "produto" | "angulo" | "lettering" | "editar";
-  pedido: string;
-  prompt_final: string;
-  com_logo: boolean;
-  favorita: boolean;
-  origem_id: string | null;
-  // Texto aplicado pelo app (fontes de verdade) sobre a base sem texto; null
-  // quando o texto foi desenhado pela IA ou não há texto.
-  base_path: string | null;
-  camada: {
-    texto: string;
-    tema: string;
-    posicao: "topo" | "centro" | "baixo";
-    tamanhoPct: number;
-    cor: string | null;
-    veu: boolean;
-  } | null;
   created_at: string;
 }

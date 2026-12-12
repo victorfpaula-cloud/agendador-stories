@@ -44,26 +44,22 @@ async function chamarApi(input: string, init?: RequestInit) {
   return json;
 }
 
-export type ResumoAutoStory = { agendados: number; postados: number };
 export type ResumoStoryEngine = { agendados: number; postados: number };
 
 export default function ListaContas({
   initialContas,
   diaHoje,
   resumoHoje,
-  storiesAutomaticosHoje,
   storyEngineHoje,
 }: {
   initialContas: Account[];
   diaHoje: number;
   resumoHoje: Record<string, ResumoDoDia>;
-  storiesAutomaticosHoje: Record<string, ResumoAutoStory>;
   storyEngineHoje: Record<string, ResumoStoryEngine>;
 }) {
   const [contas, setContas] = useState<Account[]>(initialContas);
   const [diaAtual, setDiaAtual] = useState(diaHoje);
   const [resumoAtual, setResumoAtual] = useState<Record<string, ResumoDoDia>>(resumoHoje);
-  const [storiesDriveAtual, setStoriesDriveAtual] = useState<Record<string, ResumoAutoStory>>(storiesAutomaticosHoje);
   const [storyEngineAtual, setStoryEngineAtual] = useState<Record<string, ResumoStoryEngine>>(storyEngineHoje);
   // Começa com as fotos que o servidor já mandou (guardadas no nosso Storage).
   const [avatares, setAvatares] = useState<Record<string, string | null>>(() =>
@@ -97,7 +93,6 @@ export default function ListaContas({
         const json = await chamarApi("/api/contas/resumo-do-dia");
         if (cancelado) return;
         setResumoAtual(json.resumo);
-        setStoriesDriveAtual(json.storiesAutomaticosHoje);
         setStoryEngineAtual(json.storyEngineHoje);
         setDiaAtual(json.diaHoje);
       } catch {
@@ -158,7 +153,6 @@ export default function ListaContas({
           conta={conta}
           avatarUrl={avatares[conta.id] ?? null}
           resumo={resumoAtual[conta.id] ?? { total: 0, postados: 0, erros: 0 }}
-          storiesAutomaticosHoje={storiesDriveAtual[conta.id]}
           storyEngineHoje={storyEngineAtual[conta.id]}
           diaHoje={diaAtual}
           onAtualizar={aoAtualizar}
@@ -181,7 +175,6 @@ function ContaCard({
   conta,
   avatarUrl,
   resumo,
-  storiesAutomaticosHoje,
   storyEngineHoje,
   diaHoje,
   onAtualizar,
@@ -190,10 +183,6 @@ function ContaCard({
   conta: Account;
   avatarUrl: string | null;
   resumo: ResumoDoDia;
-  // undefined = conta sem AutoStory configurado (não mostra o card do
-  // robô); objeto = quantos Stories estão agendados hoje por essa
-  // automação e quantos já saíram.
-  storiesAutomaticosHoje: ResumoAutoStory | undefined;
   // undefined = conta sem nenhuma categoria do Story Engine agendada pra
   // hoje (não mostra o card); objeto = quantos horários estão agendados
   // hoje e quantos já foram publicados.
@@ -310,23 +299,6 @@ function ContaCard({
           {conta.ig_username ? `@${conta.ig_username}` : "Instagram conectado"}
         </p>
       </Link>
-
-      {storiesAutomaticosHoje !== undefined && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {storiesAutomaticosHoje !== undefined && (
-            <div
-              className="flex w-fit items-center gap-1.5 rounded-full bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700"
-              title="Stories automáticos publicados hoje / agendados pra hoje"
-            >
-              <span aria-hidden="true">🤖</span>
-              <span>AutoStory</span>
-              <span className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] leading-none text-white">
-                {storiesAutomaticosHoje.postados}/{storiesAutomaticosHoje.agendados}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
 
       <ResumoDoDiaPainel resumo={resumo} engine={storyEngineHoje} diaHoje={diaHoje} pausada={!conta.is_active} />
 

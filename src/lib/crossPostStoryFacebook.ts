@@ -2,7 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarStoryNaPagina } from "@/lib/meta";
 import type { Account } from "@/types/database";
 
-// Ponto único dos 3 motores de Stories (Agendador, Story Engine, AutoStory)
+// Ponto único dos motores de Stories (Agendador, Story Engine)
 // pra também publicar o Story na Página do Facebook (pedido do Victor em
 // 01/10/2026). Chamado só DEPOIS do Instagram já ter publicado e salvo o
 // sucesso, e NUNCA lança erro: uma falha no Facebook (permissão, mídia
@@ -25,7 +25,7 @@ export async function crossPostStoryFacebook(
     mediaType,
   }: {
     conta: Account;
-    origem: "agendador" | "story_engine" | "autostory";
+    origem: "agendador" | "story_engine";
     refId: string;
     dia: string;
     mediaUrl: string;

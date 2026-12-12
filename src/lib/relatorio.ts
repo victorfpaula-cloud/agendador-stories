@@ -5,12 +5,12 @@ import { DIAS_SEMANA } from "@/lib/days";
 // HTML vai por e-mail no último dia do mês (/api/cron/relatorio-mensal) e
 // aparece na tela quando ele gera manualmente dentro de uma conta
 // (/contas/[id]/relatorio). Stories do Agendador vêm de publish_log (que não
-// é podado); AutoStory, Story Engine e Feed/Reels vêm de publicacoes_historico
+// é podado); Story Engine e Feed/Reels vêm de publicacoes_historico
 // (ver supabase/publicacoes-historico.sql), porque as tabelas originais
 // guardam só as 15 últimas publicações.
 
 // Antes dessa data o registro permanente não existia: só entram no relatório
-// as publicações de AutoStory/Story Engine/Feed que ainda estavam guardadas.
+// as publicações de Story Engine/Feed que ainda estavam guardadas.
 const REGISTRO_COMPLETO_DESDE = "2026-10-01";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -115,7 +115,7 @@ export async function gerarRelatorioMensal(
     const feed: DiaContagem[] = dias.map((d) => ({ ...d, total: 0 }));
     const indice = new Map(dias.map((d, i) => [d.data, i]));
 
-    // Stories = Agendador (publish_log) + Story Engine + AutoStory.
+    // Stories = Agendador (publish_log) + Story Engine.
     for (const l of logs) {
       if (l.account_id !== conta.id) continue;
       const i = indice.get(l.scheduled_for);
@@ -219,7 +219,7 @@ function secaoConta(c: RelatorioConta, primeira: boolean): string {
 }
 
 const AVISO_PARCIAL =
-  "Os números de AutoStory, Story Engine e Feed/Reels deste mês podem estar incompletos (o registro completo começou em 30/09/2026). Os Stories do Agendador estão completos.";
+  "Os números de Story Engine e Feed/Reels deste mês podem estar incompletos (o registro completo começou em 30/09/2026). Os Stories do Agendador estão completos.";
 
 export function renderizarRelatorioHtml(r: RelatorioMensal): string {
   const resumo =

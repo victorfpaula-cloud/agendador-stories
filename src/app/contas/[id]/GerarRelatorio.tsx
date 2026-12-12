@@ -96,7 +96,7 @@ export default function GerarRelatorio({ accountId }: { accountId: string }) {
                 <input type="radio" name="incluir" checked={!incluirFeed} onChange={() => setIncluirFeed(false)} className="mt-0.5" />
                 <span>
                   <span className="font-medium text-slate-900">Somente Stories</span>
-                  <span className="block text-xs text-slate-500">Agendador, Story Engine e AutoStory.</span>
+                  <span className="block text-xs text-slate-500">Semana fixa, Story Engine e datas especiais.</span>
                 </span>
               </label>
             </fieldset>

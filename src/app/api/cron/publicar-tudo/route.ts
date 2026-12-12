@@ -2,14 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { executarPublicarStoriesSemanal } from "@/lib/engines/publicarStoriesSemanal";
 import { executarPublicarFeed } from "@/lib/engines/publicarFeed";
-import { executarPublicarStoriesDrive } from "@/lib/engines/publicarStoriesDrive";
 import { executarPublicarStoriesCiclo } from "@/lib/engines/publicarStoriesCiclo";
 import { executarPublicarStoriesUnico } from "@/lib/engines/publicarStoriesUnico";
-import { AUTOSTORY_ATIVO } from "@/lib/funcoesEmStandby";
 import { executarStoryWeather } from "@/lib/engines/publicarStoryWeather";
 
-// Chamada única que roda os 4 motores de publicação (Stories semanal,
-// AutoFeed, AutoStory, Story Engine) dentro da MESMA execução da função —
+// Chamada única que roda os motores de publicação (Stories semanal, Feed,
+// Story Engine, Agendamento Único e Stories do clima) dentro da MESMA execução da função —
 // substitui 5 crons separados de 5 em 5 min (cada um acordando sua própria
 // função na Vercel) por 1 só, cortando bastante o "Fluid Active CPU" gasto
 // com inicialização repetida (achado por Victor em 25/09/2026, olhando o
@@ -49,20 +47,19 @@ async function executar(req: NextRequest) {
     try {
       return await fn();
     } catch (err) {
-      // Um motor com erro inesperado não pode derrubar os outros três.
+      // Um motor com erro inesperado não pode derrubar os outros.
       const msg = err instanceof Error ? err.message : "Erro desconhecido";
       return { erro: `Falha inesperada em ${nome}: ${msg}` };
     }
   }
 
-  const [storiesSemanal, feed, storiesDrive, storiesCiclo, storiesUnico, storyWeather] = await Promise.all([
+  const [storiesSemanal, feed, storiesCiclo, storiesUnico, storyWeather] = await Promise.all([
     comSeguranca("Stories semanal", () => executarPublicarStoriesSemanal(admin)),
     comSeguranca("AutoFeed", () => executarPublicarFeed(admin)),
-    comSeguranca("AutoStory", async () => (AUTOSTORY_ATIVO ? executarPublicarStoriesDrive(admin) : { standby: true })),
     comSeguranca("Story Engine", () => executarPublicarStoriesCiclo(admin)),
     comSeguranca("Agendamento Único", () => executarPublicarStoriesUnico(admin)),
     comSeguranca("Story Weather", () => executarStoryWeather(admin)),
   ]);
 
-  return NextResponse.json({ storiesSemanal, feed, storiesDrive, storiesCiclo, storiesUnico, storyWeather });
+  return NextResponse.json({ storiesSemanal, feed, storiesCiclo, storiesUnico, storyWeather });
 }

@@ -4,8 +4,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { agoraEmSaoPaulo } from "@/lib/days";
 import type { Account, PublishLog, ScheduleSlot } from "@/types/database";
 import WeekEditor, { type UnicoLinha } from "./WeekEditor";
-import DuplicarRotina from "./DuplicarRotina";
-import { DUPLICAR_ATIVO } from "@/lib/funcoesEmStandby";
 import ContaTabs from "./ContaTabs";
 import GerarRelatorio from "./GerarRelatorio";
 import ChaveFacebook from "./ChaveFacebook";
@@ -23,7 +21,6 @@ export default async function ContaPage({ params }: { params: { id: string } }) 
   // infere embed como array mesmo sendo N:1 (já deu erro de build antes).
   const [
     { data: conta },
-    { data: outrasContas }, // pro seletor de "Duplicar rotina de…"
     { data: slots },
     { data: logs },
     { data: storyEngineHorarios },
@@ -32,7 +29,6 @@ export default async function ContaPage({ params }: { params: { id: string } }) 
     { data: unicos },
   ] = await Promise.all([
     admin.from("accounts").select("*").eq("id", params.id).maybeSingle(),
-    admin.from("accounts").select("id, name").neq("id", params.id).order("name", { ascending: true }),
     admin.from("schedule_slots").select("*").eq("account_id", params.id).order("time_of_day", { ascending: true }),
     // Só os logs de hoje: é o único dia em que "aguardando/publicado/erro" faz sentido.
     admin.from("publish_log").select("*").eq("account_id", params.id).eq("scheduled_for", dataISO).order("created_at", { ascending: true }),
@@ -110,16 +106,6 @@ export default async function ContaPage({ params }: { params: { id: string } }) 
               {(conta as Account).ig_username ? `@${(conta as Account).ig_username}` : "Instagram conectado"} ·
               rotina semanal de Stories
             </p>
-            {/* "Duplicar rotina" em stand-by (Victor, 25/10/2026). */}
-            {DUPLICAR_ATIVO && (
-              <div className="mt-3">
-                <DuplicarRotina
-                  contaAtualId={(conta as Account).id}
-                  contaAtualNome={(conta as Account).name}
-                  outrasContas={(outrasContas ?? []) as { id: string; name: string }[]}
-                />
-              </div>
-            )}
           </div>
           <div className="flex flex-col items-stretch gap-2 sm:flex-row">
             <GerarRelatorio accountId={(conta as Account).id} />
@@ -138,7 +124,7 @@ export default async function ContaPage({ params }: { params: { id: string } }) 
           accountId={(conta as Account).id}
           campo="cross_post_facebook_stories"
           titulo="Stories também no Facebook"
-          descricao="Todo Story publicado por aqui (Agendador, Story Engine e AutoStory) também sai como Story na Página do Facebook vinculada."
+          descricao="Todo Story publicado por aqui (semana fixa, Story Engine e datas especiais) também sai como Story na Página do Facebook vinculada."
           valorInicial={(conta as Account).cross_post_facebook_stories}
         />
       </div>

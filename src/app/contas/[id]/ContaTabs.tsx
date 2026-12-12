@@ -1,6 +1,5 @@
 "use client";
 
-import { AUTOSTORY_ATIVO, GERADOR_ATIVO } from "@/lib/funcoesEmStandby";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import DiasFechados from "./DiasFechados";
@@ -20,18 +19,14 @@ export default function ContaTabs({ accountId, children }: { accountId: string; 
   const base = `/contas/${accountId}`;
   const emAutoFeed = pathname?.startsWith(`${base}/publicacoes/drive`);
   const emPublicacoes = pathname?.startsWith(`${base}/publicacoes`) && !emAutoFeed;
-  const emAutoStory = pathname?.startsWith(`${base}/stories-drive`);
   const emStoryEngine = pathname?.startsWith(`${base}/stories-ciclo`);
-  const emGerador = pathname?.startsWith(`${base}/gerador-imagens`);
-  const emStories = !emPublicacoes && !emAutoFeed && !emAutoStory && !emStoryEngine && !emGerador;
+  const emStories = !emPublicacoes && !emAutoFeed && !emStoryEngine;
 
   const abas = [
     { href: base, label: "Stories", ativo: emStories, Icone: IconeStories },
     { href: `${base}/publicacoes`, label: "Publicações", ativo: !!emPublicacoes, Icone: IconePublicacoes },
     { href: `${base}/publicacoes/drive`, label: "AutoFeed", ativo: !!emAutoFeed, Icone: IconeAutoFeed },
-    ...(AUTOSTORY_ATIVO ? [{ href: `${base}/stories-drive`, label: "AutoStory", ativo: !!emAutoStory, Icone: IconeAutoStory }] : []),
     { href: `${base}/stories-ciclo`, label: "Story Engine", ativo: !!emStoryEngine, Icone: IconeStoryEngine },
-    ...(GERADOR_ATIVO ? [{ href: `${base}/gerador-imagens`, label: "Gerador de imagens", ativo: !!emGerador, Icone: IconeGerador, largo: true }] : []),
   ];
 
   // Grade 2x2 no celular (4 botões nunca cabiam numa linha só sem cortar
@@ -102,21 +97,6 @@ function IconeAutoFeed({ className }: IconeProps) {
   );
 }
 
-// Rosto de robô — automação do Drive pras Stories (mesmo 🤖 usado no
-// cardzinho do dashboard pra esse recurso, ver ListaContas.tsx).
-function IconeAutoStory({ className }: IconeProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <rect x="5" y="8" width="14" height="11" rx="3" />
-      <path d="M12 8V5" />
-      <circle cx="12" cy="3.4" r="1" fill="currentColor" stroke="none" />
-      <circle cx="9" cy="13.2" r="1.1" fill="currentColor" stroke="none" />
-      <circle cx="15" cy="13.2" r="1.1" fill="currentColor" stroke="none" />
-      <path d="M9 16.3h6" />
-    </svg>
-  );
-}
-
 // Raio — remete a motor/potência (pedido do Victor: "algo relacionado a
 // potência, motor"), num traço limpo e único, sem picos nem partes soltas
 // (as duas tentativas anteriores — engrenagem cheia de dentes e setas de
@@ -127,16 +107,6 @@ export function IconeStoryEngine({ className }: IconeProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className}>
       <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-    </svg>
-  );
-}
-
-// Faíscas — Gerador de imagens (IA).
-function IconeGerador({ className }: IconeProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
-      <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" />
-      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z" />
     </svg>
   );
 }
