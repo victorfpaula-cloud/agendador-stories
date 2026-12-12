@@ -12,17 +12,15 @@ export const dynamic = "force-dynamic";
 export default async function FeedDaConta({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string; t?: string } }) {
   const admin = createAdminClient();
 
-  const { data: contas } = await admin
-    .from("accounts")
-    .select("id, name, ig_username")
-    .eq("is_active", true)
-    .order("name", { ascending: true });
-
-  const { data: posts, error } = await admin
-    .from("feed_posts")
-    .select("*, feed_post_media(*), feed_post_accounts!inner(*, accounts(id, name, ig_username))")
-    .eq("feed_post_accounts.account_id", params.id)
-    .order("scheduled_at", { ascending: true });
+  // As duas consultas não dependem uma da outra: rodam juntas.
+  const [{ data: contas }, { data: posts, error }] = await Promise.all([
+    admin.from("accounts").select("id, name, ig_username").eq("is_active", true).order("name", { ascending: true }),
+    admin
+      .from("feed_posts")
+      .select("*, feed_post_media(*), feed_post_accounts!inner(*, accounts(id, name, ig_username))")
+      .eq("feed_post_accounts.account_id", params.id)
+      .order("scheduled_at", { ascending: true }),
+  ]);
 
   return (
     <div className="space-y-5">
