@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { atualizarAvatarDaConta } from "@/lib/avatarConta";
 import type { PendingConnectionPage } from "@/types/database";
 
 export async function conectarPagina(formData: FormData) {
@@ -27,7 +28,7 @@ export async function conectarPagina(formData: FormData) {
     redirect(`/contas?erro=${encodeURIComponent("Página não encontrada, tente novamente.")}`);
   }
 
-  await admin.from("accounts").upsert(
+  const { data: contaSalva } = await admin.from("accounts").upsert(
     {
       name: pagina!.name,
       page_id: pagina!.page_id,
@@ -38,7 +39,10 @@ export async function conectarPagina(formData: FormData) {
       is_active: true,
     },
     { onConflict: "page_id" }
-  );
+  ).select("id, ig_user_id, page_access_token").maybeSingle();
+
+  // Foto de perfil guardada agora, uma vez só (nunca bloqueia o cadastro).
+  if (contaSalva) await atualizarAvatarDaConta(admin, contaSalva);
 
   revalidatePath("/contas");
   redirect("/contas");

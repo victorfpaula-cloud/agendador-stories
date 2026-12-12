@@ -1,46 +1,8 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { buscarFotoDePerfilInstagram } from "@/lib/meta";
+import { PREFIXO_NOSSO_STORAGE, atualizarAvatarDaConta } from "@/lib/avatarConta";
 
 export const dynamic = "force-dynamic";
-
-// Quantos dias uma foto de perfil cacheada vale antes de buscar de novo na
-// Graph API — antes, essa rota buscava a foto de TODAS as contas toda vez
-// que a tela de contas abria (gastando banda à toa). A foto de perfil quase
-// nunca muda, então cachear por um tempo é seguro: se a URL do Meta em si
-// expirar antes dos 30 dias, o <img onError> do navegador já cai sozinho
-// pro círculo com a inicial do nome (ver ContaCard em ListaContas.tsx).
-const CACHE_DIAS = 30;
-const CACHE_MS = CACHE_DIAS * 24 * 60 * 60 * 1000;
-
-const PREFIXO_NOSSO_STORAGE = "/storage/v1/object/public/story-media/avatares/";
-
-// Baixa a foto uma vez e guarda no Storage (30 dias de cache no navegador):
-// as telas passam a carregar a foto do nosso servidor, sem depender do
-// link temporário do Instagram. Se der qualquer erro, devolve null e quem
-// chama segue com o link do Instagram, como antes.
-async function guardarNoStorage(admin: ReturnType<typeof createAdminClient>, contaId: string, url: string | null): Promise<string | null> {
-  if (!url) return null;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-    if (!res.ok) return null;
-    const tipo = res.headers.get("content-type") || "image/jpeg";
-    if (!tipo.startsWith("image/")) return null;
-    const bytes = Buffer.from(await res.arrayBuffer());
-    if (bytes.length === 0 || bytes.length > 2_000_000) return null;
-    const caminho = `avatares/${contaId}.jpg`;
-    const { error } = await admin.storage.from("story-media").upload(caminho, bytes, {
-      contentType: tipo,
-      upsert: true,
-      cacheControl: "2592000",
-    });
-    if (error) return null;
-    const { data } = admin.storage.from("story-media").getPublicUrl(caminho);
-    return `${data.publicUrl}?v=${Date.now()}`;
-  } catch {
-    return null;
-  }
-}
 
 interface ContaComCache {
   id: string;
@@ -66,32 +28,17 @@ export async function GET() {
 
   await Promise.all(
     ((contas ?? []) as ContaComCache[]).map(async (conta) => {
-      // Só vale o cache se a foto já está guardada no NOSSO Storage (o link
-      // direto do Instagram vence em poucos dias e quebrava a foto).
-      const cacheValido =
-        conta.avatar_atualizado_em &&
-        agora - new Date(conta.avatar_atualizado_em).getTime() < CACHE_MS &&
-        !!conta.avatar_url &&
-        conta.avatar_url.includes(PREFIXO_NOSSO_STORAGE);
-
-      if (cacheValido) {
+      // A foto é guardada ao cadastrar/reconectar a conta e não expira mais:
+      // se já está no NOSSO Storage, é só usar. Só contas antigas, que ainda
+      // não têm a foto guardada, buscam na Meta (uma única vez).
+      if (conta.avatar_url && conta.avatar_url.includes(PREFIXO_NOSSO_STORAGE)) {
         avatares[conta.id] = conta.avatar_url;
         return;
       }
 
-      try {
-        const urlInstagram = await buscarFotoDePerfilInstagram(conta.ig_user_id, conta.page_access_token);
-        const url = (await guardarNoStorage(admin, conta.id, urlInstagram)) ?? urlInstagram;
-        avatares[conta.id] = url;
-        await admin
-          .from("accounts")
-          .update({ avatar_url: url, avatar_atualizado_em: new Date().toISOString() })
-          .eq("id", conta.id);
-      } catch {
-        // Falha ao buscar de novo — se tinha algo cacheado (mesmo vencido),
-        // melhor mostrar isso do que nada.
-        avatares[conta.id] = conta.avatar_url ?? null;
-      }
+      const url = await atualizarAvatarDaConta(admin, conta);
+      // Falhou de novo — mostra o que tinha (mesmo vencido) em vez de nada.
+      avatares[conta.id] = url ?? conta.avatar_url ?? null;
     })
   );
 
