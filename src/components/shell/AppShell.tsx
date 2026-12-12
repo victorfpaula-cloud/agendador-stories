@@ -26,9 +26,9 @@ function ativo(pathname: string, href: string) {
 type Acao = { chave: string; titulo: string; descricao: string; destino: (idConta: string) => string };
 
 const ACOES: Acao[] = [
-  { chave: "post", titulo: "Novo post no feed", descricao: "Foto, Reels ou carrossel, agora ou agendado", destino: (id) => `/contas/${id}/feed?novo=1` },
+  { chave: "post", titulo: "Novo post no feed", descricao: "Foto, Reels ou carrossel, agora ou agendado", destino: (id) => `/contas/${id}/feed?novo=1&t=${Date.now()}` },
   { chave: "story", titulo: "Story em datas especiais", descricao: "Um Story para um dia, vários dias ou um período", destino: (id) => `/contas/${id}/stories/datas` },
-  { chave: "categoria", titulo: "Nova categoria do Story Engine", descricao: "Um grupo de fotos que gira sozinho, sem repetir", destino: (id) => `/contas/${id}/stories/engine?nova=1` },
+  { chave: "categoria", titulo: "Nova categoria do Story Engine", descricao: "Um grupo de fotos que gira sozinho, sem repetir", destino: (id) => `/contas/${id}/stories/engine?nova=1&t=${Date.now()}` },
 ];
 
 // Casca do app: menu lateral no computador, barra inferior no celular e o botão

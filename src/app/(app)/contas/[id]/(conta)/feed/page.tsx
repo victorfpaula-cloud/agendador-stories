@@ -9,7 +9,7 @@ import PublicacoesClient from "./PublicacoesClient";
 // pré-marcada, mas dá pra marcar outras também.
 export const dynamic = "force-dynamic";
 
-export default async function FeedDaConta({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string } }) {
+export default async function FeedDaConta({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string; t?: string } }) {
   const admin = createAdminClient();
 
   const { data: contas } = await admin
@@ -33,6 +33,7 @@ export default async function FeedDaConta({ params, searchParams }: { params: { 
       )}
 
       <PublicacoesClient
+        key={searchParams.novo === "1" ? searchParams.t ?? "novo" : "lista"}
         accounts={contas ?? []}
         defaultAccountId={params.id}
         initialPosts={(posts ?? []) as FeedPostComDetalhes[]}

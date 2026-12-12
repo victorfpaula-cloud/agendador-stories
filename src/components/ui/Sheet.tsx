@@ -39,6 +39,7 @@ export default function Sheet({
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 md:items-center md:p-6"
       hidden={!aberta}
+      style={aberta ? undefined : { display: "none" }}
       onClick={onFechar}
     >
       <div

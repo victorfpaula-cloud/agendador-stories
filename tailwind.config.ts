@@ -11,6 +11,7 @@ const config: Config = {
         brand: {
           50: "#f2f6ff",
           100: "#e6edff",
+          300: "#a9b8ff",
           500: "#4f6bff",
           600: "#3d54e0",
           700: "#2e40b3",

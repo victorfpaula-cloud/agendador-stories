@@ -8,7 +8,7 @@ import CicloClient, { type CategoriaComHorarios, type Contagem } from "./CicloCl
 // /api/cron/gerar-stories-ciclo e /api/cron/publicar-stories-ciclo).
 export const dynamic = "force-dynamic";
 
-export default async function StoryEnginePage({ params, searchParams }: { params: { id: string }; searchParams: { nova?: string } }) {
+export default async function StoryEnginePage({ params, searchParams }: { params: { id: string }; searchParams: { nova?: string; t?: string } }) {
   const admin = createAdminClient();
 
   const { data: categorias, error } = await admin
@@ -48,6 +48,7 @@ export default async function StoryEnginePage({ params, searchParams }: { params
       )}
 
       <CicloClient
+        key={searchParams.nova === "1" ? searchParams.t ?? "nova" : "lista"}
         accountId={params.id}
         initialCategorias={(categorias ?? []) as CategoriaComHorarios[]}
         initialContagens={contagens}

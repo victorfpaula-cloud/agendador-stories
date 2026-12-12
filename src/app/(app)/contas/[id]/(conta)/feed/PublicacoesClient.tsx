@@ -415,7 +415,7 @@ function ComporPost({
             <p className="mt-1 text-sm text-slate-500">
               {sucesso === "agora"
                 ? "Ela sai no próximo ciclo do agendador, em até 5 minutos."
-                : "Ela aparece na lista de agendadas logo abaixo."}
+                : "Ela já está na lista de agendadas."}
             </p>
             <button
               type="button"
