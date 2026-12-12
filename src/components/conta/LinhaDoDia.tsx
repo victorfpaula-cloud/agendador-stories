@@ -27,7 +27,8 @@ export default function LinhaDoDia({
       {itens.map((item) => {
         const conta = contas[item.contaId];
         const { tom, texto } = rotuloDoStatus(item.status);
-        const linhaDeBaixo = mostrarConta ? `${conta?.name ?? "Conta"} · ${ROTULO_ORIGEM[item.origem]}` : (item.detalhe ?? ROTULO_ORIGEM[item.origem]);
+        // Tela Hoje: nome da conta numa linha e, embaixo, de onde vem (Story Engine, Semana fixa, Feed...).
+        const linhaDeBaixo = mostrarConta ? (conta?.name ?? "Conta") : (item.detalhe ?? ROTULO_ORIGEM[item.origem]);
         return (
           <li key={item.chave} className="flex items-center gap-3 py-3">
             <span className="w-12 shrink-0 text-sm font-semibold tabular-nums text-ink">{item.hora}</span>
@@ -35,6 +36,7 @@ export default function LinhaDoDia({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-ink">{item.titulo}</p>
               <p className="truncate text-xs text-slate-500">{linhaDeBaixo}</p>
+              {mostrarConta && <p className="truncate text-xs font-medium text-brand-600">{ROTULO_ORIGEM[item.origem]}</p>}
               {item.erro && <p className="mt-0.5 line-clamp-2 text-xs text-red-600">{item.erro}</p>}
             </div>
             {item.status === "erro" && conta ? (
