@@ -114,6 +114,15 @@ export default function AcoesDaConta({ contaId, nome, ativaInicial }: { contaId:
           <span className="block text-xs text-slate-500">Renova o acesso desta conta</span>
         </span>
       </button>
+      <a
+        href="/api/accounts/connect"
+        className="flex w-full items-center justify-between gap-3 border-t border-slate-100 px-4 py-3.5 text-left hover:bg-slate-50"
+      >
+        <span>
+          <span className="block text-sm font-semibold text-ink">Fazer login no Instagram de novo</span>
+          <span className="block text-xs text-slate-500">Use se a renovação não resolver (token expirado)</span>
+        </span>
+      </a>
       <button
         type="button"
         onClick={alternarPausa}
