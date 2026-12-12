@@ -199,6 +199,7 @@ function CategoriaCard({
 
   const [galeriaAberta, setGaleriaAberta] = useState(false);
   const [itens, setItens] = useState<StoryCicloItem[] | null>(null);
+  const [ampliado, setAmpliado] = useState<StoryCicloItem | null>(null);
   const [carregandoGaleria, setCarregandoGaleria] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [progresso, setProgresso] = useState<string | null>(null);
@@ -552,7 +553,9 @@ function CategoriaCard({
             <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
               {itens.map((item) => (
                 <div key={item.id} className="group relative">
-                  <MiniaturaMidia thumbnailDataUrl={item.thumbnail_data_url} />
+                  <button type="button" onClick={() => setAmpliado(item)} className="block w-full" aria-label="Ampliar">
+                    <MiniaturaMidia thumbnailDataUrl={item.thumbnail_data_url} />
+                  </button>
                   {(item as StoryCicloItem & { arquivo_faltando?: boolean }).arquivo_faltando && (
                     <span className="absolute inset-0 flex items-end justify-center rounded-md bg-red-600/30 pb-0.5 text-[9px] font-semibold text-white ring-2 ring-red-500">
                       sem arquivo
@@ -585,6 +588,56 @@ function CategoriaCard({
           )}
         </div>
       )}
+      {ampliado && (
+        <AmpliarItem
+          item={ampliado}
+          onFechar={() => setAmpliado(null)}
+          onExcluir={async () => {
+            const alvo = ampliado;
+            await apagarItem(alvo);
+            setAmpliado(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function AmpliarItem({ item, onFechar, onExcluir }: { item: StoryCicloItem; onFechar: () => void; onExcluir: () => void }) {
+  const [falhou, setFalhou] = useState(false);
+  const ehVideo = item.media_type === "VIDEO";
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/70 p-4" onClick={onFechar}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Ampliar arquivo"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[92dvh] w-full max-w-sm flex-col gap-3 rounded-3xl bg-white p-3 shadow-sheet"
+      >
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-slate-100">
+          {ehVideo && !falhou ? (
+            // eslint-disable-next-line jsx-a11y/media-has-caption
+            <video src={item.media_url} controls playsInline onError={() => setFalhou(true)} className="max-h-[68dvh] w-full object-contain" />
+          ) : !falhou && item.media_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.media_url} alt="" onError={() => setFalhou(true)} className="max-h-[68dvh] w-full object-contain" />
+          ) : item.thumbnail_data_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.thumbnail_data_url} alt="" className="max-h-[68dvh] w-full object-contain" />
+          ) : (
+            <p className="p-8 text-sm text-slate-500">Não consegui carregar a prévia.</p>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={onFechar} className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Fechar
+          </button>
+          <button type="button" onClick={onExcluir} className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">
+            Excluir
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

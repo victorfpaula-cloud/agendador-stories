@@ -95,12 +95,12 @@ export default function AppShell({ contas, children }: { contas: ContaDoMenu[]; 
         </button>
       </aside>
 
-      <div className="pb-24 md:pb-0">{children}</div>
+      <div className="pb-32 md:pb-0">{children}</div>
 
       {/* Barra inferior (celular) */}
       <nav
         aria-label="Principal"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-end border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-end border-t border-slate-200 bg-white/95 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-1.5 backdrop-blur md:hidden"
       >
         {[ITENS[0], ITENS[1]].map(({ href, rotulo, Icone }) => (
           <NavMovel key={href} href={href} rotulo={rotulo} Icone={Icone} ativo={ativo(pathname, href)} />
