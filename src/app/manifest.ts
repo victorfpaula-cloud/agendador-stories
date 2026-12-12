@@ -7,11 +7,11 @@ import type { MetadataRoute } from "next";
 // momento de abrir o app pelo ícone, que é o caso mais importante.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Agendador de Stories",
-    short_name: "Agendador",
-    start_url: "/contas",
+    name: "Social Base",
+    short_name: "Social Base",
+    start_url: "/hoje",
     display: "standalone",
-    background_color: "#f8fafc",
+    background_color: "#F3F5FB",
     theme_color: "#4f6bff",
     icons: [
       { src: "/icon.png", sizes: "512x512", type: "image/png" },

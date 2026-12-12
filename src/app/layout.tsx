@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Agendador de Stories",
-  description: "Agendamento semanal recorrente de Stories do Instagram",
+  title: "Social Base",
+  description: "Publicação automática de Stories e posts do Instagram",
   // Deixa o "Adicionar à Tela de Início" do iPhone/iPad abrir sempre em modo
   // app (sem a barra do Safari) e usa um nome curto embaixo do ícone — o
   // nome completo ficaria cortado. O ícone em si (apple-icon.png) não
@@ -12,15 +12,15 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Agendador",
+    title: "Social Base",
   },
 };
 
-// Mesma cor de fundo do manifest e da tela de loading (bg-slate-50). Sem
+// Mesma cor de fundo do manifest e da tela de loading (bg-canvas). Sem
 // isso, o Safari/iOS pinta a barra de status e o fundo do app instalado de
 // branco puro no instante da abertura.
 export const viewport: Viewport = {
-  themeColor: "#f8fafc",
+  themeColor: "#F3F5FB",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -35,7 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             "tela branca" que aparece antes do spinner/logo do loading.tsx.
             Esse <style> inline não depende de nenhum arquivo externo, então
             já vale no primeiro frame. */}
-        <style>{`html,body{background-color:#f8fafc}`}</style>
+        <style>{`html,body{background-color:#F3F5FB}`}</style>
       </head>
       <body>{children}</body>
     </html>

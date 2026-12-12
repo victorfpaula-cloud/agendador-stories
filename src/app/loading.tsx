@@ -7,7 +7,7 @@
 // conteúdo real.
 export default function Loading() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-canvas">
       <div className="relative flex h-40 w-40 items-center justify-center">
         {/* Anel girando ao redor do logo — efeito clássico de "carregando",
             funciona bem mesmo o ícone tendo fundo branco, já que o anel fica
@@ -17,7 +17,7 @@ export default function Loading() {
             sombra), pra não aparecer uma "caixa" fantasma ao redor do desenho. */}
         <img
           src="/loading-icon.png"
-          alt="Agendador de Stories"
+          alt="Social Base"
           className="h-28 w-28 animate-pop-in"
         />
       </div>
