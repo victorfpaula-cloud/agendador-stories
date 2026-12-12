@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Switch from "@/components/ui/Switch";
 
 // Chavinha de ligar/desligar um cross-post pro Facebook por conta (mesmo
 // padrão visual de switch do Story Engine). Serve pros dois: Feed/Reels
@@ -45,18 +46,7 @@ export default function ChaveFacebook({
 
   return (
     <div className="flex items-center gap-3 rounded-xl2 bg-white p-4 shadow-sm ring-1 ring-slate-200">
-      <button
-        type="button"
-        onClick={alternar}
-        disabled={alternando}
-        title={ativo ? "Ligado — clique pra desligar" : "Desligado — clique pra ligar"}
-        className={`relative h-5 w-9 shrink-0 rounded-full transition disabled:opacity-60 ${ativo ? "bg-brand-600" : "bg-slate-300"}`}
-      >
-        <span
-          className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all"
-          style={{ left: ativo ? "18px" : "2px" }}
-        />
-      </button>
+      <Switch ligado={ativo} desabilitado={alternando} rotulo={titulo} onChange={() => alternar()} />
       <div className="min-w-0">
         <p className="text-sm font-medium text-slate-900">{titulo}</p>
         <p className="text-xs text-slate-500">{descricao}</p>

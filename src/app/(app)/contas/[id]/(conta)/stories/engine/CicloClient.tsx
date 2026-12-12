@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Switch from "@/components/ui/Switch";
 import { DIAS_SEMANA } from "@/lib/days";
 import { prepararImagem } from "@/lib/imagemCliente";
 import { enviarMidiaDireto } from "@/lib/uploadDireto";
@@ -588,23 +589,8 @@ function CategoriaCard({
   );
 }
 
-// Chavinha de ligar/desligar a categoria — mesmo padrão visual de um
-// switch (bolinha desliza), sem depender de nenhuma lib nova.
 function InterruptorAtiva({ ativa, alternando, onClick }: { ativa: boolean; alternando: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={alternando}
-      title={ativa ? "Categoria ligada — clique pra pausar" : "Categoria pausada — clique pra religar"}
-      className={`relative h-5 w-9 shrink-0 rounded-full transition disabled:opacity-60 ${ativa ? "bg-brand-600" : "bg-slate-300"}`}
-    >
-      <span
-        className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all"
-        style={{ left: ativa ? "18px" : "2px" }}
-      />
-    </button>
-  );
+  return <Switch ligado={ativa} desabilitado={alternando} rotulo={ativa ? "Categoria ligada — pausar" : "Categoria pausada — religar"} onChange={() => onClick()} />;
 }
 
 function MiniaturaMidia({ thumbnailDataUrl }: { thumbnailDataUrl: string | null }) {

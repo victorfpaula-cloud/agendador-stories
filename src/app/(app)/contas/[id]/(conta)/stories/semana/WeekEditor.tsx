@@ -13,7 +13,7 @@ import { IconeStoryEngine } from "@/components/ui/Icones";
 // Um horário configurado no Story Engine (categoria ativa + horário
 // ativo) — só pra mostrar o "containerzinho fantasma" na tela de Stories
 // normal (pedido do Victor em 26/09/2026), sem imagem própria (a mídia só
-// é escolhida na hora que o robô roda, ver /contas/[id]/stories-ciclo).
+// é escolhida na hora que o robô roda, ver /contas/[id]/stories/engine).
 export type StoryEngineSlot = {
   id: string;
   horario: string; // "HH:MM:SS"
