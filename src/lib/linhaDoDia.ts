@@ -269,7 +269,7 @@ export type ItemDeAtencao = {
 };
 
 const ERROS_ESPERADOS = ["Conta está pausada", MENSAGEM_DIA_FECHADO];
-const ehErroEsperado = (msg: string | null | undefined) => !msg || ERROS_ESPERADOS.some((e) => msg.startsWith(e));
+export const ehErroEsperado = (msg: string | null | undefined) => !msg || ERROS_ESPERADOS.some((e) => msg.startsWith(e));
 
 export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista: ItemDeAtencao[]; falhou: boolean }> {
   const ontem = somarDias(hoje, -1);

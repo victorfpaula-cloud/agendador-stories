@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import Cabecalho, { Secao } from "@/components/ui/Cabecalho";
 import Avatar from "@/components/ui/Avatar";
 import GerarRelatorio from "@/components/conta/GerarRelatorio";
-import { IconeLink } from "@/components/ui/Icones";
+import { IconeCalendario, IconeLink } from "@/components/ui/Icones";
 import LogoutButton from "../contas/LogoutButton";
 
 // Mais: relatórios, conectar conta e sair.
@@ -36,6 +36,18 @@ export default async function MaisPage() {
           <p className="px-1 text-xs text-slate-500">
             No último dia de cada mês o relatório também chega por e-mail, um por conta.
           </p>
+        </Secao>
+
+        <Secao titulo="Calendário">
+          <Link href="/calendario" className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 hover:bg-slate-50">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+              <IconeCalendario className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-ink">Calendário</span>
+              <span className="block text-xs text-slate-500">Veja o que está marcado em qualquer dia da semana.</span>
+            </span>
+          </Link>
         </Secao>
 
         <Secao titulo="Contas">

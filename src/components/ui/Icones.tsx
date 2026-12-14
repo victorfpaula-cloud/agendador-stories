@@ -28,6 +28,14 @@ export const IconeCalendario = (p: Props) => (
     <path d="M8 3v4M16 3v4M3.5 10h17" />
   </Base>
 );
+export const IconeResultados = (p: Props) => (
+  <Base {...p}>
+    <path d="M4 20h16" />
+    <rect x="5.5" y="11" width="3.2" height="6.5" rx="1" />
+    <rect x="10.4" y="6" width="3.2" height="11.5" rx="1" />
+    <rect x="15.3" y="9" width="3.2" height="8.5" rx="1" />
+  </Base>
+);
 export const IconeMais = (p: Props) => (
   <Base {...p}>
     <circle cx="5.5" cy="12" r="1.5" />

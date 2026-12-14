@@ -6,7 +6,7 @@ import { useState } from "react";
 import Sheet from "@/components/ui/Sheet";
 import Avatar from "@/components/ui/Avatar";
 import { cx } from "@/components/ui/cx";
-import { IconeCalendario, IconeContas, IconeFoto, IconeHoje, IconeMais, IconeMaisSinal, IconeSetaDireita } from "@/components/ui/Icones";
+import { IconeContas, IconeFoto, IconeHoje, IconeMais, IconeMaisSinal, IconeResultados, IconeSetaDireita } from "@/components/ui/Icones";
 
 export type ContaDoMenu = { id: string; name: string; ig_username: string | null; is_active: boolean; avatar_url: string | null };
 
@@ -15,7 +15,7 @@ type ItemNav = { href: string; rotulo: string; Icone: (p: { className?: string }
 const ITENS: ItemNav[] = [
   { href: "/hoje", rotulo: "Hoje", Icone: IconeHoje },
   { href: "/contas", rotulo: "Contas", Icone: IconeContas },
-  { href: "/calendario", rotulo: "Calendário", Icone: IconeCalendario },
+  { href: "/resultados", rotulo: "Resultados", Icone: IconeResultados },
   { href: "/mais", rotulo: "Mais", Icone: IconeMais },
 ];
 
