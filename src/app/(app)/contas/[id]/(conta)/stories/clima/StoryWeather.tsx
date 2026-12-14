@@ -71,6 +71,8 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
   const [achados, setAchados] = useState<{ nome: string; latitude: number; longitude: number }[]>([]);
   const [teste, setTeste] = useState<Teste | null>(null);
   const [progresso, setProgresso] = useState<string | null>(null);
+  const [disparando, setDisparando] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
     api(base)
@@ -122,6 +124,28 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
     }
   }
 
+  // "Disparar agora": publica um Story desse tipo na hora. O servidor recusa
+  // se já saiu outro Story Weather nas últimas 3 horas (mesmo que continue
+  // chovendo) e mostra o motivo aqui.
+  async function disparar(tipo: "chuva" | "calor" | "frio") {
+    if (disparando) return;
+    if (!confirm(`Publicar agora um Story de ${tipo} nessa conta?`)) return;
+    setErro(null);
+    setAviso(null);
+    setDisparando(true);
+    try {
+      await api(`${base}/disparar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tipo }) });
+      setAviso("Story publicado!");
+      const j = await api(base);
+      setItens(j.itens);
+      setPosts(j.posts);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao disparar.");
+    } finally {
+      setDisparando(false);
+    }
+  }
+
   async function enviar(tipo: "chuva" | "calor" | "frio", selecionados: FileList | null) {
     // Copia a lista já: o campo de arquivo é limpo logo após a escolha, e uma
     // FileList "viva" esvaziaria antes do envio começar.
@@ -165,10 +189,15 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
       <div className="mt-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-slate-600">{titulo} · {lista.length} arte(s)</span>
+          <div className="flex items-center gap-2">
+          <button type="button" onClick={() => disparar(tipo)} disabled={disparando || ocupado || lista.length === 0} className="rounded-md bg-sky-600 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60">
+            {disparando ? "Publicando…" : "Disparar agora"}
+          </button>
           <label className={`cursor-pointer rounded-md border border-sky-200 bg-white px-2 py-1 text-xs font-medium text-sky-700 hover:bg-sky-50 ${ocupado ? "pointer-events-none opacity-60" : ""}`}>
             + subir arte
             <input type="file" accept="image/*,video/*" multiple className="hidden" onChange={(e) => { enviar(tipo, e.target.files); e.target.value = ""; }} />
           </label>
+          </div>
         </div>
         {lista.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
@@ -208,6 +237,7 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
       </div>
 
       {erro && <p className="mt-2 text-xs text-red-600">{erro}</p>}
+      {aviso && <p className="mt-2 text-xs font-medium text-green-700">{aviso}</p>}
 
       {aberto && carregado && (
         <div className="mt-4 space-y-4 border-t border-sky-200 pt-4">

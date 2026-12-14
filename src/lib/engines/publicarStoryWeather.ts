@@ -284,3 +284,79 @@ async function tentarPublicar(
     return "erro";
   }
 }
+
+// ---------- Disparo manual ("Disparar agora") ----------
+// Publica AGORA um Story do tipo pedido, escolhendo a arte há mais tempo sem
+// uso. Ignora a previsão do tempo e a janela de horário (é uma decisão do
+// Victor), mas NÃO passa por cima de:
+//  - conta pausada ou dia fechado;
+//  - a regra anti-repetição: se qualquer Story Weather já saiu (ou está
+//    saindo) nas últimas 3 horas, não dispara outro — mesmo que continue
+//    chovendo. O disparo manual grava o registro igual ao automático, então
+//    o robô também respeita ele (limite do dia, 3h entre chuvas, um tipo por dia).
+export type ResultadoDisparo = { ok: true; tipo: string } | { ok: false; erro: string; status: number };
+
+export async function dispararStoryWeatherManual(admin: Admin, accountId: string, tipo: "chuva" | "calor" | "frio"): Promise<ResultadoDisparo> {
+  const { data: conta } = await admin.from("accounts").select("*").eq("id", accountId).maybeSingle();
+  if (!conta) return { ok: false, erro: "Conta não encontrada.", status: 404 };
+  if (!conta.is_active) return { ok: false, erro: "Essa conta está pausada.", status: 409 };
+
+  const { dataISO } = agoraEmSaoPaulo();
+  const fechados = await carregarDiasFechados(admin, [dataISO]);
+  if (fechados.has(chaveDiaFechado(conta.id, dataISO))) return { ok: false, erro: "Hoje está marcado como dia fechado nessa conta.", status: 409 };
+
+  // Anti-repetição: olha os últimos registros (qualquer tipo, qualquer dia).
+  const { data: recentes, error: erroLeitura } = await admin
+    .from("story_weather_posts")
+    .select("tipo, status, created_at")
+    .eq("account_id", accountId)
+    .neq("status", "error")
+    .order("created_at", { ascending: false })
+    .limit(5);
+  if (erroLeitura) return { ok: false, erro: "Não consegui conferir os disparos anteriores. Tente de novo.", status: 500 };
+  const ultimo = ((recentes ?? []) as { tipo: string; status: string; created_at: string }[])[0];
+  if (ultimo && Date.now() - new Date(ultimo.created_at).getTime() < INTERVALO_ENTRE_CHUVAS_MS) {
+    const hora = new Date(ultimo.created_at).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+    const livre = new Date(new Date(ultimo.created_at).getTime() + INTERVALO_ENTRE_CHUVAS_MS).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+    return { ok: false, erro: `Já saiu um Story Weather às ${hora}. Só dá pra disparar outro depois das ${livre}.`, status: 409 };
+  }
+
+  const item = await escolherItem(admin, accountId, tipo);
+  if (!item) return { ok: false, erro: `Não há arte de ${tipo} disponível (suba uma arte primeiro).`, status: 409 };
+
+  const { data: doTipo } = await admin.from("story_weather_posts").select("seq").eq("account_id", accountId).eq("tipo", tipo).eq("dia", dataISO);
+  const seq = Math.max(0, ...((doTipo ?? []) as { seq: number }[]).map((r) => r.seq)) + 1;
+  const { data: reivindicado, error: erroTrava } = await admin
+    .from("story_weather_posts")
+    .insert({ account_id: accountId, tipo, dia: dataISO, seq, status: "publishing", item_id: item.id, leitura: { manual: true } })
+    .select("id")
+    .single();
+  if (erroTrava || !reivindicado) return { ok: false, erro: "Outro disparo já está em andamento. Aguarde um instante.", status: 409 };
+
+  try {
+    const igMediaId = await publicarStory({
+      igUserId: conta.ig_user_id,
+      pageAccessToken: conta.page_access_token,
+      mediaUrl: item.media_url,
+      mediaType: item.media_type,
+    });
+    await admin
+      .from("story_weather_posts")
+      .update({ status: "success", ig_media_id: igMediaId, published_at: new Date().toISOString() })
+      .eq("id", reivindicado.id);
+    await admin.from("story_weather_itens").update({ usado_em: new Date().toISOString() }).eq("id", item.id);
+    await crossPostStoryFacebook(admin, {
+      conta: conta as Account,
+      origem: "story_engine",
+      refId: reivindicado.id,
+      dia: dataISO,
+      mediaUrl: item.media_url,
+      mediaType: item.media_type,
+    });
+    return { ok: true, tipo };
+  } catch (err) {
+    const msg = err instanceof MetaApiError || err instanceof Error ? err.message : "Erro desconhecido";
+    await admin.from("story_weather_posts").update({ status: "error", error_message: msg }).eq("id", reivindicado.id);
+    return { ok: false, erro: `O Instagram recusou o Story: ${msg}`, status: 502 };
+  }
+}
