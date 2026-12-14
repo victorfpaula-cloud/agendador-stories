@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agoraEmSaoPaulo, paraMinutos } from "@/lib/days";
-import { buscarClimaHoje, buscarEstoqueBaixo, proximoASair, textoContagem } from "@/lib/hojeExtras";
+import { buscarClimaHoje, proximoASair, textoContagem } from "@/lib/hojeExtras";
 import AtalhosHoje from "@/components/hoje/AtalhosHoje";
 import { buscarAtencao, buscarLinhaDoDia, ROTULO_ORIGEM } from "@/lib/linhaDoDia";
 import AtualizaSozinho from "@/components/shell/AtualizaSozinho";
@@ -19,12 +19,11 @@ export default async function HojePage() {
   const admin = createAdminClient();
   const { dataISO, horaMinuto } = agoraEmSaoPaulo();
 
-  const [{ data: contasData }, linha, atencao, clima, estoque] = await Promise.all([
+  const [{ data: contasData }, linha, atencao, clima] = await Promise.all([
     admin.from("accounts").select("id, name, ig_username, avatar_url, is_active").order("name", { ascending: true }),
     buscarLinhaDoDia(admin, { dia: dataISO }),
     buscarAtencao(admin, dataISO),
     buscarClimaHoje(admin, dataISO),
-    buscarEstoqueBaixo(admin),
   ]);
 
   const contas: Record<string, ContaResumida> = {};
@@ -38,7 +37,6 @@ export default async function HojePage() {
   const proximo = proximoASair(itens, paraMinutos(horaMinuto));
   const contasAtivas = Object.values(contas).filter((c) => (c as ContaResumida & { is_active: boolean }).is_active);
   const climaLista = clima.lista.filter((c) => contas[c.contaId]);
-  const estoqueLista = estoque.lista.filter((e) => contas[e.contaId]);
 
   const dataExtenso = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
@@ -47,7 +45,7 @@ export default async function HojePage() {
       <AtualizaSozinho />
       <Cabecalho titulo="Hoje" subtitulo={dataExtenso.charAt(0).toUpperCase() + dataExtenso.slice(1)} />
 
-      {(linha.falhou || atencao.falhou || clima.falhou || estoque.falhou) && (
+      {(linha.falhou || atencao.falhou || clima.falhou) && (
         <div className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200">
           Não consegui ler parte dos dados agora. Os números podem estar incompletos; atualize a página.
         </div>
@@ -80,24 +78,6 @@ export default async function HojePage() {
         contas={contasAtivas.map((c) => ({ id: c.id, nome: c.name }))}
         contasClima={climaLista.filter((c) => c.tipos.length > 0).map((c) => ({ id: c.contaId, nome: contas[c.contaId].name, tipos: c.tipos }))}
       />
-
-      {estoqueLista.length > 0 && (
-        <section className="mb-4 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200">
-          <h2 className="mb-2 text-sm font-semibold text-amber-800">Estoque baixo no Story Engine</h2>
-          <ul className="space-y-2">
-            {estoqueLista.slice(0, 6).map((e) => (
-              <li key={e.contaId + e.categoria}>
-                <Link href={`/contas/${e.contaId}/stories/engine`} className="block text-sm text-ink">
-                  <span className="font-semibold">{contas[e.contaId].name}</span> · {e.categoria}
-                  <span className="block text-xs text-amber-800">
-                    {e.novas === 0 ? "Sem artes novas" : `${e.novas} arte${e.novas > 1 ? "s" : ""} nova${e.novas > 1 ? "s" : ""}`} de {e.total}. Coloque mais fotos ou vídeos.
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
 
       {atencao.lista.length > 0 && (
         <section className="mb-4 rounded-2xl bg-red-50 p-4 ring-1 ring-red-200">
