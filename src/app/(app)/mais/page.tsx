@@ -50,6 +50,18 @@ export default async function MaisPage() {
           </Link>
         </Secao>
 
+        <Secao titulo="Agentes de IA">
+          <Link href="/mais/agentes" className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70 hover:bg-slate-50">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
+              <IconeLink className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-ink">Acesso para agentes</span>
+              <span className="block text-xs text-slate-500">Chaves para o Muse e outras IAs consultarem o app (só leitura).</span>
+            </span>
+          </Link>
+        </Secao>
+
         <Secao titulo="Contas">
           <a
             href="/api/accounts/connect"

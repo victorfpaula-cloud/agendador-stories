@@ -8,7 +8,9 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 // sessão porque quem chama é o pg_cron — e cada uma dessas rotas confere o
 // x-cron-secret sozinha.
 const PAGINAS_PUBLICAS = new Set(["/", "/login"]);
-const PREFIXOS_PUBLICOS = ["/api/cron/"];
+// /api/agente/ e /api/mcp: API de leitura para agentes de IA; cada rota confere a
+// chave de acesso (Bearer sb_...) sozinha. São só leitura.
+const PREFIXOS_PUBLICOS = ["/api/cron/", "/api/agente/", "/api/mcp"];
 
 // O projeto do Supabase é compartilhado com outros apps (existe, por
 // exemplo, um usuário revisor do ShoppingHub), então estar logado não basta
