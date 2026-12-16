@@ -1,0 +1,196 @@
+// Ferramentas de ESCRITA do servidor MCP (só para chaves de controle total).
+// Cada uma chama a MESMA rota que o app usa, com as mesmas validações; o
+// middleware confere a chave de novo e registra a ação em agent_api_log.
+
+export type Metodo = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+type Args = Record<string, unknown>;
+
+export type FerramentaEscrita = {
+  name: string;
+  description: string;
+  inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties: false };
+  montar: (a: Args) => { metodo: Metodo; caminho: string; corpo?: unknown };
+};
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const id = (v: unknown) => {
+  const s = str(v);
+  if (!/^[0-9a-f-]{36}$/i.test(s)) throw new Error("Id inválido.");
+  return s;
+};
+
+const MIDIA = {
+  type: "object",
+  description: "Arquivo já guardado (use enviar_midia_por_url ou preparar_upload).",
+  properties: { url: { type: "string" }, path: { type: "string" }, tipo: { type: "string", enum: ["IMAGE", "VIDEO"] } },
+  required: ["url", "path", "tipo"],
+  additionalProperties: false,
+};
+const mid = (m: unknown) => {
+  const o = (m ?? {}) as Args;
+  return { url: str(o.url), path: str(o.path), mediaType: str(o.tipo) };
+};
+const midias = (l: unknown) => (Array.isArray(l) ? l.map(mid) : []);
+const COLAB = { type: "array", items: { type: "string" }, description: "Até 3 @ de colaboradores (collab), opcional." };
+
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object" as const, properties, required, additionalProperties: false as const });
+const CONTA = { type: "string", description: "Id da conta (listar_contas)." };
+
+export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
+  {
+    name: "criar_post_feed",
+    description: "Cria um post no Feed (foto, Reels ou carrossel de até 10 arquivos) em uma ou mais contas. Agende com data_hora (ISO, futuro, ex.: 2026-12-20T18:00:00-03:00) ou use publicar_agora=true (sai no próximo ciclo de 5 min).",
+    inputSchema: obj({ conta_ids: { type: "array", items: { type: "string" } }, legenda: { type: "string" }, data_hora: { type: "string" }, publicar_agora: { type: "boolean" }, midias: { type: "array", items: MIDIA }, colaboradores: COLAB }, ["conta_ids", "midias"]),
+    montar: (a) => ({ metodo: "POST", caminho: "/api/feed-posts", corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: str(a.data_hora), publicarAgora: a.publicar_agora === true, media: midias(a.midias), colaboradores: a.colaboradores } }),
+  },
+  {
+    name: "editar_post_feed",
+    description: "Edita um post do Feed que ainda não começou a publicar (contas, legenda, horário). Reenvie todos os campos.",
+    inputSchema: obj({ post_id: { type: "string" }, conta_ids: { type: "array", items: { type: "string" } }, legenda: { type: "string" }, data_hora: { type: "string" }, colaboradores: COLAB }, ["post_id", "conta_ids", "data_hora"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/feed-posts/${id(a.post_id)}`, corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: str(a.data_hora), colaboradores: a.colaboradores } }),
+  },
+  {
+    name: "apagar_post_feed",
+    description: "Apaga um post do Feed agendado (não apaga do Instagram o que já foi publicado).",
+    inputSchema: obj({ post_id: { type: "string" } }, ["post_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/feed-posts/${id(a.post_id)}` }),
+  },
+  {
+    name: "agendar_story_data_especial",
+    description: "Agenda um Story para uma data (Datas especiais). Use dias (1 a 7) para repetir em dias seguidos, ou ate (AAAA-MM-DD) para um período.",
+    inputSchema: obj({ conta_id: CONTA, data: { type: "string", description: "AAAA-MM-DD" }, hora: { type: "string", description: "HH:MM" }, dias: { type: "integer" }, ate: { type: "string" }, midia: MIDIA }, ["conta_id", "data", "hora", "midia"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/story-unico`, corpo: { data: str(a.data), hora: str(a.hora), dias: a.dias, ate: a.ate, media: mid(a.midia) } }),
+  },
+  {
+    name: "apagar_story_data_especial",
+    description: "Apaga um Story de Datas especiais ainda agendado (grupo inteiro).",
+    inputSchema: obj({ grupo_id: { type: "string" } }, ["grupo_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/story-unico/${id(a.grupo_id)}` }),
+  },
+  {
+    name: "disparar_story_weather",
+    description: "Publica AGORA um Story do clima (chuva, calor ou frio). O servidor recusa se já saiu outro Story Weather nas últimas 3 horas.",
+    inputSchema: obj({ conta_id: CONTA, tipo: { type: "string", enum: ["chuva", "calor", "frio"] } }, ["conta_id", "tipo"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/story-weather/disparar`, corpo: { tipo: a.tipo } }),
+  },
+  {
+    name: "configurar_story_weather",
+    description: "Liga/desliga e configura o Story Weather de uma conta. Envie só os campos que quer mudar. Para trocar a cidade, envie cidade, latitude e longitude juntos.",
+    inputSchema: obj({ conta_id: CONTA, ativo: { type: "boolean" }, cidade: { type: "string" }, latitude: { type: "number" }, longitude: { type: "number" }, chuva_ativa: { type: "boolean" }, calor_ativo: { type: "boolean" }, calor_graus: { type: "integer" }, frio_ativo: { type: "boolean" }, frio_graus: { type: "integer" } }, ["conta_id"]),
+    montar: (a) => { const { conta_id, ...resto } = a; return { metodo: "PUT", caminho: `/api/accounts/${id(conta_id)}/story-weather`, corpo: resto }; },
+  },
+  {
+    name: "adicionar_artes_story_weather",
+    description: "Adiciona artes à galeria do Story Weather (chuva, calor ou frio).",
+    inputSchema: obj({ conta_id: CONTA, tipo: { type: "string", enum: ["chuva", "calor", "frio"] }, midias: { type: "array", items: MIDIA } }, ["conta_id", "tipo", "midias"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/story-weather/itens`, corpo: { tipo: a.tipo, itens: midias(a.midias) } }),
+  },
+  {
+    name: "apagar_arte_story_weather",
+    description: "Apaga uma arte da galeria do Story Weather.",
+    inputSchema: obj({ item_id: { type: "string" } }, ["item_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/story-weather-itens/${id(a.item_id)}` }),
+  },
+  {
+    name: "criar_categoria_story_engine",
+    description: "Cria uma categoria do Story Engine (grupo de artes que gira sozinho). dias_semana: 1=segunda ... 7=domingo.",
+    inputSchema: obj({ conta_id: CONTA, nome: { type: "string" }, dias_semana: { type: "array", items: { type: "integer" } } }, ["conta_id", "nome"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/ciclo-categorias`, corpo: { nome: str(a.nome), diasSemana: a.dias_semana } }),
+  },
+  {
+    name: "editar_categoria_story_engine",
+    description: "Edita nome, dias da semana ou liga/pausa (ativa) uma categoria do Story Engine. Envie só o que muda.",
+    inputSchema: obj({ categoria_id: { type: "string" }, nome: { type: "string" }, dias_semana: { type: "array", items: { type: "integer" } }, ativa: { type: "boolean" } }, ["categoria_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/ciclo-categorias/${id(a.categoria_id)}`, corpo: { nome: a.nome, diasSemana: a.dias_semana, ativa: a.ativa } }),
+  },
+  {
+    name: "apagar_categoria_story_engine",
+    description: "Apaga uma categoria do Story Engine com TODAS as artes e horários dela (sem volta).",
+    inputSchema: obj({ categoria_id: { type: "string" } }, ["categoria_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/ciclo-categorias/${id(a.categoria_id)}` }),
+  },
+  {
+    name: "adicionar_horario_story_engine",
+    description: "Adiciona um horário (HH:MM) a uma categoria do Story Engine.",
+    inputSchema: obj({ categoria_id: { type: "string" }, horario: { type: "string", description: "HH:MM" } }, ["categoria_id", "horario"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/ciclo-categorias/${id(a.categoria_id)}/horarios`, corpo: { horario: str(a.horario) } }),
+  },
+  {
+    name: "editar_horario_story_engine",
+    description: "Muda o horário ou liga/desliga (ativo) um horário do Story Engine.",
+    inputSchema: obj({ horario_id: { type: "string" }, horario: { type: "string" }, ativo: { type: "boolean" } }, ["horario_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/ciclo-horarios/${id(a.horario_id)}`, corpo: { horario: a.horario, isActive: a.ativo } }),
+  },
+  {
+    name: "apagar_horario_story_engine",
+    description: "Apaga um horário do Story Engine.",
+    inputSchema: obj({ horario_id: { type: "string" } }, ["horario_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/ciclo-horarios/${id(a.horario_id)}` }),
+  },
+  {
+    name: "adicionar_artes_story_engine",
+    description: "Adiciona fotos/vídeos a uma categoria do Story Engine.",
+    inputSchema: obj({ categoria_id: { type: "string" }, midias: { type: "array", items: MIDIA } }, ["categoria_id", "midias"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/ciclo-categorias/${id(a.categoria_id)}/itens`, corpo: { itens: midias(a.midias) } }),
+  },
+  {
+    name: "apagar_arte_story_engine",
+    description: "Apaga uma arte (foto/vídeo) do Story Engine.",
+    inputSchema: obj({ item_id: { type: "string" } }, ["item_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/ciclo-itens/${id(a.item_id)}` }),
+  },
+  {
+    name: "criar_story_semana_fixa",
+    description: "Cria um Story da Semana fixa: dia da semana (1=segunda ... 7=domingo), horário HH:MM e a mídia.",
+    inputSchema: obj({ conta_id: CONTA, dia_da_semana: { type: "integer" }, horario: { type: "string" }, midia: MIDIA }, ["conta_id", "dia_da_semana", "horario", "midia"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/slots`, corpo: { day_of_week: a.dia_da_semana, time_of_day: str(a.horario), media: mid(a.midia) } }),
+  },
+  {
+    name: "editar_story_semana_fixa",
+    description: "Muda horário e/ou mídia de um Story da Semana fixa.",
+    inputSchema: obj({ slot_id: { type: "string" }, horario: { type: "string" }, midia: MIDIA }, ["slot_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/slots/${id(a.slot_id)}`, corpo: { time_of_day: a.horario, media: a.midia ? mid(a.midia) : undefined } }),
+  },
+  {
+    name: "apagar_story_semana_fixa",
+    description: "Apaga um Story da Semana fixa.",
+    inputSchema: obj({ slot_id: { type: "string" } }, ["slot_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/slots/${id(a.slot_id)}` }),
+  },
+  {
+    name: "fechar_dia",
+    description: "Marca um dia como fechado: a conta não publica nada nesse dia.",
+    inputSchema: obj({ conta_id: CONTA, dia: { type: "string", description: "AAAA-MM-DD" }, motivo: { type: "string" } }, ["conta_id", "dia"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/dias-fechados`, corpo: { dia: str(a.dia), motivo: str(a.motivo) } }),
+  },
+  {
+    name: "reabrir_dia",
+    description: "Reabre um dia que estava marcado como fechado.",
+    inputSchema: obj({ conta_id: CONTA, dia: { type: "string", description: "AAAA-MM-DD" } }, ["conta_id", "dia"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/accounts/${id(a.conta_id)}/dias-fechados?dia=${encodeURIComponent(str(a.dia))}` }),
+  },
+  {
+    name: "pausar_ou_retomar_conta",
+    description: "Pausa (ativa=false) ou retoma (ativa=true) a conta; também liga/desliga a publicação cruzada no Facebook (cross_post_facebook, cross_post_facebook_stories).",
+    inputSchema: obj({ conta_id: CONTA, ativa: { type: "boolean" }, cross_post_facebook: { type: "boolean" }, cross_post_facebook_stories: { type: "boolean" } }, ["conta_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/accounts/${id(a.conta_id)}`, corpo: { is_active: a.ativa, cross_post_facebook: a.cross_post_facebook, cross_post_facebook_stories: a.cross_post_facebook_stories } }),
+  },
+  {
+    name: "reconectar_conta",
+    description: "Renova a conexão da conta com o Instagram (sem login novo).",
+    inputSchema: obj({ conta_id: CONTA }, ["conta_id"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/reconectar` }),
+  },
+  {
+    name: "enviar_relatorio_mensal",
+    description: "Envia por e-mail o relatório de publicações de uma conta (mes AAAA-MM; incluir_feed opcional).",
+    inputSchema: obj({ conta_id: CONTA, mes: { type: "string" }, incluir_feed: { type: "boolean" } }, ["conta_id"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/relatorio/enviar`, corpo: { mes: a.mes, incluirFeed: a.incluir_feed } }),
+  },
+  {
+    name: "preparar_upload",
+    description: "Gera um link para você enviar (PUT/uploadToSignedUrl) um arquivo direto ao Storage. Prefira enviar_midia_por_url quando o arquivo está num link público.",
+    inputSchema: obj({ bucket: { type: "string", enum: ["feed-media", "story-media"] }, pasta: { type: "string" }, nome_arquivo: { type: "string" } }, ["bucket", "pasta", "nome_arquivo"]),
+    montar: (a) => ({ metodo: "POST", caminho: "/api/uploads/signed-url", corpo: { bucket: a.bucket, pasta: str(a.pasta), fileName: str(a.nome_arquivo) } }),
+  },
+];

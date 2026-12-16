@@ -1,12 +1,16 @@
-# API para agentes de IA (somente leitura)
+# API para agentes de IA
 
-Permite que um agente (como o Muse) consulte o Social Base sem abrir o navegador.
-**Só leitura:** não publica, não altera, não apaga nada. Horários em Brasília.
+Permite que um agente (como o Muse) use o Social Base sem abrir o navegador. Horários em Brasília.
+
+Há dois tipos de chave:
+
+- **Só leitura:** consulta agenda, erros, resultados e configurações.
+- **Controle total:** também posta, agenda, edita e apaga — tudo que o app faz, **exceto** excluir conta, gerenciar chaves e conectar o Meta (login). Cada ação de escrita fica registrada em **Mais → Acesso para agentes → Ações recentes dos agentes**.
 
 ## Chave de acesso
 
 1. No app: **Mais → Acesso para agentes → Criar chave** (dê um nome, ex.: `Muse`).
-2. Copie a chave (`sb_…`). Ela aparece **uma única vez** (no banco fica só o hash).
+2. Escolha **Só leitura** ou **Controle total**. Copie a chave (`sb_…`). Ela aparece **uma única vez** (no banco fica só o hash).
 3. O agente envia `Authorization: Bearer sb_…` em toda chamada (ou o cabeçalho `x-api-key`).
 4. Para cortar o acesso: **Revogar** na mesma tela (vale na hora). Máximo de 10 chaves ativas.
 
@@ -37,6 +41,31 @@ cabeçalho `Authorization: Bearer sb_…`.
 
 Ferramentas (todas somente leitura): `listar_contas`, `ver_dia`, `ver_erros`,
 `ver_resultados`, `ver_story_engine`, `ver_clima` — espelham as rotas acima.
+
+## Controle total (escrita)
+
+Com uma chave de controle total, o agente pode chamar as **mesmas rotas que o app usa**
+(com as mesmas validações e travas, ex.: Story Weather não repete em 3h):
+
+| Ação | Rota |
+|---|---|
+| Criar / editar / apagar post do Feed | `POST /api/feed-posts` · `PATCH`/`DELETE /api/feed-posts/{id}` |
+| Story de Datas especiais | `POST /api/accounts/{id}/story-unico` · `DELETE /api/story-unico/{grupoId}` |
+| Semana fixa | `POST /api/accounts/{id}/slots` · `PATCH`/`DELETE /api/slots/{slotId}` |
+| Story Engine | `POST /api/accounts/{id}/ciclo-categorias` · `PATCH`/`DELETE /api/ciclo-categorias/{id}` · `POST /api/ciclo-categorias/{id}/horarios` · `PATCH`/`DELETE /api/ciclo-horarios/{id}` · `POST /api/ciclo-categorias/{id}/itens` · `DELETE /api/ciclo-itens/{id}` |
+| Story Weather | `PUT /api/accounts/{id}/story-weather` · `POST …/story-weather/disparar` · `POST …/story-weather/itens` · `DELETE /api/story-weather-itens/{id}` |
+| Dias fechados | `POST`/`DELETE /api/accounts/{id}/dias-fechados` |
+| Pausar/retomar conta, Facebook | `PATCH /api/accounts/{id}` |
+| Reconectar / relatório | `POST /api/accounts/{id}/reconectar` · `POST …/relatorio/enviar` |
+| Enviar mídia | `POST /api/agente/upload-url` (link https público) ou `POST /api/uploads/signed-url` |
+
+Fluxo para postar com mídia: (1) `POST /api/agente/upload-url` com `{url, bucket, pasta}` →
+`{url, path, mediaType}`; (2) usar isso em `media` do post. No MCP, as ferramentas de escrita
+(`criar_post_feed`, `apagar_post_feed`, `disparar_story_weather`, `criar_categoria_story_engine`,
+`fechar_dia`, `enviar_midia_por_url` etc.) fazem isso por você; a lista completa e os
+parâmetros estão em `x-ferramentas-escrita` do `/api/agente/openapi.json`.
+
+**Não liberado para agentes (só pelo app):** excluir conta, criar/revogar chaves e conectar o Meta.
 
 ## Observações
 

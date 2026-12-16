@@ -65,11 +65,68 @@ async function seloValido(req: NextRequest): Promise<boolean> {
   }
 }
 
+// ---- Agentes de IA com chave de "controle total" ---------------------------
+// Uma chave com escopo "total" faz o mesmo que o app faz (as mesmas rotas, com
+// as mesmas validações). Ficam de fora: gerenciar chaves, login/conexão com o
+// Meta e excluir conta. Cada ação de escrita entra no registro (agent_api_log).
+const BLOQUEADAS = [/^\/api\/agentes(\/|$)/, /^\/api\/auth(\/|$)/, /^\/api\/accounts\/connect$/];
+const EXCLUIR_CONTA = /^\/api\/accounts\/[^/]+$/;
+
+async function sha256Hex(texto: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function negar(msg: string, status: number) {
+  return NextResponse.json({ erro: msg }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+async function tratarChaveDeAgente(req: NextRequest, pathname: string) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const servico = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const chave = (req.headers.get("authorization") ?? "").slice(7).trim();
+  if (!url || !servico || !/^sb_[0-9a-f]{48}$/.test(chave)) return negar("Chave de acesso inválida.", 401);
+
+  const cab = { apikey: servico, Authorization: `Bearer ${servico}` };
+  let linha: { id: string; nome: string; escopo: string } | undefined;
+  try {
+    const r = await fetch(`${url}/rest/v1/agent_api_keys?select=id,nome,escopo&key_hash=eq.${await sha256Hex(chave)}&revogada_em=is.null&limit=1`, { headers: cab, cache: "no-store" });
+    if (r.ok) linha = ((await r.json()) as { id: string; nome: string; escopo: string }[])[0];
+  } catch {
+    return negar("Não consegui conferir a chave agora.", 503);
+  }
+  if (!linha) return negar("Chave de acesso ausente, inválida ou revogada.", 401);
+  if (linha.escopo !== "total") return negar("Esta chave é só de leitura. Crie uma chave de controle total em Mais > Acesso para agentes.", 403);
+
+  const metodo = req.method.toUpperCase();
+  if (BLOQUEADAS.some((r) => r.test(pathname)) || (metodo === "DELETE" && EXCLUIR_CONTA.test(pathname))) {
+    return negar("Essa ação não está liberada para agentes (excluir conta, gerenciar chaves e conectar o Meta só pelo app).", 403);
+  }
+
+  if (metodo !== "GET" && metodo !== "HEAD") {
+    try {
+      await fetch(`${url}/rest/v1/agent_api_log`, {
+        method: "POST",
+        headers: { ...cab, "Content-Type": "application/json", Prefer: "return=minimal" },
+        body: JSON.stringify({ key_id: linha.id, chave_nome: linha.nome, metodo, caminho: pathname }),
+      });
+    } catch {
+      /* o registro é auxiliar: não derruba a ação */
+    }
+  }
+  return NextResponse.next();
+}
+
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (PAGINAS_PUBLICAS.has(pathname) || PREFIXOS_PUBLICOS.some((prefixo) => pathname.startsWith(prefixo))) {
     return NextResponse.next();
+  }
+
+  // Chave de agente (Bearer sb_...) nas rotas do app: só vale com escopo "total".
+  if (pathname.startsWith("/api/") && /^bearer sb_/i.test(req.headers.get("authorization") ?? "")) {
+    return tratarChaveDeAgente(req, pathname);
   }
 
   const res = NextResponse.next();

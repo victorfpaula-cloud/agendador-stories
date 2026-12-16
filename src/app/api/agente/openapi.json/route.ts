@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { FERRAMENTAS_ESCRITA } from "@/lib/agente/escrita";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +16,21 @@ export async function GET(req: Request) {
     info: {
       title: "Social Base — API para agentes",
       version: "1.0.0",
-      description: "Consulta SOMENTE LEITURA do Social Base. Autenticação: Authorization: Bearer sb_… (chave criada em Mais > Acesso para agentes). Horários em Brasília. Há também um servidor MCP em POST /api/mcp com as mesmas consultas.",
+      description: "Social Base para agentes. Chave \"leitura\": consultas em /api/agente. Chave \"controle total\": também as rotas do app (/api/…, mesmas validações) — veja x-ferramentas-escrita e docs/API-AGENTES.md. Autenticação: Authorization: Bearer sb_… (criada em Mais > Acesso para agentes). Horários em Brasília. Servidor MCP em POST /api/mcp (leitura e, com chave total, escrita).",
     },
     servers: [{ url: `${url.origin}/api/agente` }],
     security: [{ chave: [] }],
     components: { securitySchemes: { chave: { type: "http", scheme: "bearer", description: "Chave sb_…" } } },
+    "x-ferramentas-escrita": FERRAMENTAS_ESCRITA.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
     paths: {
+      "/upload-url": {
+        post: {
+          summary: "Guarda uma foto/vídeo de um link https público (chave de controle total)",
+          operationId: "enviarMidiaPorUrl",
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["url", "bucket", "pasta"], properties: { url: { type: "string" }, bucket: { type: "string", enum: ["feed-media", "story-media"] }, pasta: { type: "string" } } } } } },
+          responses: resposta("{url, path, mediaType} para usar em posts e Stories."),
+        },
+      },
       "/contas": { get: { summary: "Lista as contas", operationId: "listarContas", responses: resposta("Contas: id, nome, usuário do Instagram, ativa.") } },
       "/dia": {
         get: {
