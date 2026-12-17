@@ -24,6 +24,8 @@ export type ItemDoDia = {
   erro: string | null;
   // Story de data especial que sai mesmo com o dia fechado.
   ignoraDiaFechado?: boolean;
+  // Link do arquivo, quando ainda existe (some depois de publicar em alguns tipos).
+  midiaUrl?: string | null;
 };
 
 export const ROTULO_ORIGEM: Record<OrigemItem, string> = {
@@ -92,12 +94,12 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
 
   const [contasR, slotsR, logsR, horariosR, categoriasR, postsCicloR, unicosR, feedR, climaR, fechados] = await Promise.all([
     filtraConta(admin.from("accounts").select("id, name, is_active"), "id"),
-    filtraConta(admin.from("schedule_slots").select("id, account_id, time_of_day, media_type").eq("day_of_week", dow).eq("is_active", true)),
+    filtraConta(admin.from("schedule_slots").select("id, account_id, time_of_day, media_type, media_url").eq("day_of_week", dow).eq("is_active", true)),
     filtraConta(admin.from("publish_log").select("slot_id, account_id, status, error_message").eq("scheduled_for", dia)),
     admin.from("story_ciclo_horario").select("id, category_id, horario, is_active"),
     filtraConta(admin.from("story_ciclo_categoria").select("id, account_id, nome, dias_semana, ativa")),
-    filtraConta(admin.from("story_ciclo_posts").select("id, account_id, category_id, horario_id, status, scheduled_at, error_message").eq("dia", dia)),
-    filtraConta(admin.from("story_unico_posts").select("id, account_id, scheduled_at, status, error_message, ignora_dia_fechado").eq("dia", dia)),
+    filtraConta(admin.from("story_ciclo_posts").select("id, account_id, category_id, horario_id, status, scheduled_at, error_message, media_url").eq("dia", dia)),
+    filtraConta(admin.from("story_unico_posts").select("id, account_id, scheduled_at, status, error_message, ignora_dia_fechado, media_url").eq("dia", dia)),
     admin
       .from("feed_posts")
       .select("id, caption, media_type, scheduled_at, feed_post_accounts(id, account_id, status, error_message)")
@@ -132,6 +134,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       origem: "semana",
       titulo: s.media_type === "VIDEO" ? "Vídeo da semana fixa" : "Story da semana fixa",
       detalhe: null,
+      midiaUrl: s.media_url ?? null,
       status: log?.status === "success" ? "publicado" : log?.status === "error" ? "erro" : "agendado",
       erro: log?.status === "error" ? (log.error_message ?? null) : null,
     });
@@ -165,6 +168,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       origem: "engine",
       titulo: cat.nome,
       detalhe: null,
+      midiaUrl: post?.media_url ?? null,
       status: post ? statusCiclo(post) : "agendado",
       erro: post?.status === "error" && post.error_message !== MENSAGEM_DIA_FECHADO ? (post.error_message ?? null) : null,
     });
@@ -182,6 +186,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       contaId: p.account_id,
       origem: "engine",
       titulo: categorias.get(p.category_id)?.nome ?? "Story Engine",
+      midiaUrl: p.media_url ?? null,
       detalhe: null,
       status: statusCiclo(p),
       erro: p.status === "error" && p.error_message !== MENSAGEM_DIA_FECHADO ? (p.error_message ?? null) : null,
@@ -202,6 +207,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       titulo: "Story de data especial",
       detalhe: u.ignora_dia_fechado ? "Sai mesmo com o dia fechado" : null,
       ignoraDiaFechado: !!u.ignora_dia_fechado,
+      midiaUrl: u.media_url ?? null,
       status: u.status === "success" ? "publicado" : u.status === "error" ? (u.error_message === MENSAGEM_DIA_FECHADO ? "fechado" : "erro") : "agendado",
       erro: u.status === "error" && u.error_message !== MENSAGEM_DIA_FECHADO ? (u.error_message ?? null) : null,
     });

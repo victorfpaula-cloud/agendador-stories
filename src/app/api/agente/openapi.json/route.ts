@@ -58,6 +58,8 @@ export async function GET(req: Request) {
           responses: resposta("{url, path, mediaType, thumbnailDataUrl} para usar no campo media do story-unico."),
         },
       },
+      "/contas/{id}/feed-recente": { get: { summary: "Últimos posts do feed (Instagram + app)", operationId: "verFeedRecente", parameters: [contaId, { name: "limite", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 30 } }], responses: resposta("do_instagram (legenda, tipo, link, url_midia, data), aviso e do_app.") } },
+      "/contas/{id}/stories-datas-especiais": { get: { summary: "Stories de Datas especiais agendados, com grupo_id", operationId: "verStoriesDatasEspeciais", parameters: [contaId], responses: resposta("Agendamentos agrupados: grupo_id, hora, dias, status, sai_mesmo_com_dia_fechado, url_midia.") } },
       "/contas/{id}/story-engine": { get: { summary: "Categorias do Story Engine de uma conta", operationId: "verStoryEngine", parameters: [contaId], responses: resposta("Categorias, horários, dias e estoque de artes.") } },
       "/contas/{id}/clima": { get: { summary: "Story Weather de uma conta", operationId: "verClima", parameters: [contaId], responses: resposta("Configuração, última leitura e últimos Stories do clima.") } },
     },

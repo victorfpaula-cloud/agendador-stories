@@ -105,6 +105,26 @@ export async function buscarFotoDePerfilInstagram(igUserId: string, pageAccessTo
   return (json.profile_picture_url as string | undefined) ?? null;
 }
 
+// Últimos posts do FEED do Instagram (só leitura): legenda, tipo, link do post e
+// da mídia. Stories não aparecem aqui (a Meta não lista Stories nessa rota).
+export async function listarMidiasRecentesInstagram(igUserId: string, pageAccessToken: string, limite: number) {
+  const json = await graphFetch(`/${igUserId}/media`, {
+    fields: "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp",
+    limit: String(limite),
+    access_token: pageAccessToken,
+  });
+  return (json.data ?? []) as {
+    id: string;
+    caption?: string;
+    media_type?: string;
+    media_product_type?: string;
+    media_url?: string;
+    thumbnail_url?: string;
+    permalink?: string;
+    timestamp?: string;
+  }[];
+}
+
 // ---------- Publicação de Stories ----------
 
 interface CriarContainerParams {

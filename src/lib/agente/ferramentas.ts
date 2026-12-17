@@ -1,5 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
-import { listarContas, verArtesStoryEngine, verClima, verDia, verErros, verResultados, verStoryEngine } from "./consultas";
+import { listarContas, verArtesStoryEngine, verClima, verFeedRecente, verStoriesDatasEspeciais, verDia, verErros, verResultados, verStoryEngine } from "./consultas";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -53,6 +53,18 @@ export const FERRAMENTAS: Ferramenta[] = [
     description: "Lista as artes (fotos/vídeos) de uma categoria do Story Engine: id, tipo, URL pública do arquivo original, se já foi usada, quando e quantas vezes. Ordenadas das mais descansadas (nunca usadas) para as usadas mais recentemente. O id da categoria vem de ver_story_engine.",
     inputSchema: { type: "object", properties: { categoria_id: { type: "string", description: "Id da categoria (ver_story_engine)." } }, required: ["categoria_id"], additionalProperties: false },
     executar: (a, args) => verArtesStoryEngine(a, texto(args.categoria_id) ?? ""),
+  },
+  {
+    name: "ver_feed_recente",
+    description: "Últimos posts do feed de uma conta: o que está no Instagram agora (legenda, tipo, link do post, URL da mídia, data) lido na Meta, mais o que o app publicou. Serve para não repetir assunto/prato. Não inclui Stories.",
+    inputSchema: { type: "object", properties: { conta_id: { type: "string", description: "Id da conta (listar_contas)." }, limite: { type: "integer", description: "Quantos posts (1 a 30, padrão 12)." } }, required: ["conta_id"], additionalProperties: false },
+    executar: (a, args) => verFeedRecente(a, texto(args.conta_id) ?? "", typeof args.limite === "number" ? args.limite : undefined),
+  },
+  {
+    name: "ver_stories_datas_especiais",
+    description: "Stories de Datas especiais agendados de uma conta (e dos últimos 3 dias), agrupados por agendamento, com grupo_id, hora, dias, status, se sai mesmo com dia fechado e a URL da mídia. O grupo_id vale para editar_story_data_especial e apagar_story_data_especial.",
+    inputSchema: { type: "object", properties: { conta_id: { type: "string", description: "Id da conta (listar_contas)." } }, required: ["conta_id"], additionalProperties: false },
+    executar: (a, args) => verStoriesDatasEspeciais(a, texto(args.conta_id) ?? ""),
   },
   {
     name: "ver_clima",

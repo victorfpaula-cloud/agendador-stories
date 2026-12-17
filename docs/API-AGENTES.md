@@ -26,6 +26,8 @@ Sem chave válida a resposta é `401`.
 | `GET /resultados?mes=AAAA-MM` | Posts por conta no mês (padrão: mês atual), por origem, com erros e artes novas do Story Engine |
 | `GET /contas/{id}/story-engine` | Categorias do Story Engine: horários, dias, total de artes e artes novas |
 | `GET /categorias/{id}/artes` | Artes de uma categoria do Story Engine: `id`, `tipo`, `url` (arquivo original), `ja_usada`, `usada_em`, `vezes_usada` (mais descansadas primeiro). O id da categoria vem de `/contas/{id}/story-engine` |
+| `GET /contas/{id}/feed-recente?limite=12` | Últimos posts do feed: `do_instagram` (legenda, tipo, `link`, `url_midia`, data; lido na Meta) e `do_app`. Se a Meta não responder vem `aviso`. Não inclui Stories |
+| `GET /contas/{id}/stories-datas-especiais` | Stories de Datas especiais agendados (e dos últimos 3 dias), por agendamento: `grupo_id`, `hora`, `dias` com status, `sai_mesmo_com_dia_fechado`, `url_midia`, `pode_editar` |
 | `GET /contas/{id}/clima` | Story Weather: configuração, última leitura e últimos 10 Stories |
 | `GET /openapi.json` | Descrição OpenAPI desta API (não exige chave) |
 
@@ -41,7 +43,7 @@ Endpoint: `POST https://SEU-DOMINIO/api/mcp` (MCP via HTTP, sem estado), com o m
 cabeçalho `Authorization: Bearer sb_…`.
 
 Ferramentas (todas somente leitura): `listar_contas`, `ver_dia`, `ver_erros`,
-`ver_resultados`, `ver_story_engine`, `ver_artes_story_engine`, `ver_clima` — espelham as rotas acima.
+`ver_resultados`, `ver_story_engine`, `ver_artes_story_engine`, `ver_feed_recente`, `ver_stories_datas_especiais`, `ver_clima` — espelham as rotas acima.
 
 ## Controle total (escrita)
 
@@ -60,7 +62,9 @@ Com uma chave de controle total, o agente pode chamar as **mesmas rotas que o ap
 | Reconectar / relatório | `POST /api/accounts/{id}/reconectar` · `POST …/relatorio/enviar` |
 | Enviar mídia | `POST /api/agente/upload-url` (link https público) ou `POST /api/uploads/signed-url` |
 
-**Reaproveitar arte do banco de imagens:** `GET /api/agente/categorias/{id}/artes` lista as artes; para agendar em Datas especiais sem baixar e subir de novo, use `POST /api/agente/reutilizar-arte` `{arte_id, conta_id}` (copia o arquivo e devolve `{url, path, mediaType}` para o campo `media` do story-unico) ou, no MCP, `agendar_story_data_especial` com `arte_id`. **Dia fechado:** um Story de Datas especiais só sai num dia fechado se for agendado com `ignorar_dia_fechado: true` (MCP) / `ignorarDiaFechado: true` (corpo do `POST /api/accounts/{id}/story-unico`). Vale só para aquele agendamento; Story Engine, Semana fixa e Clima continuam parados.
+**Reaproveitar arte do banco de imagens:** `GET /api/agente/categorias/{id}/artes` lista as artes; para agendar em Datas especiais sem baixar e subir de novo, use `POST /api/agente/reutilizar-arte` `{arte_id, conta_id}` (copia o arquivo e devolve `{url, path, mediaType}` para o campo `media` do story-unico) ou, no MCP, `agendar_story_data_especial` com `arte_id`. **Editar Story de data especial:** `PATCH /api/story-unico/{grupoId}` `{hora?, ignorarDiaFechado?}` (MCP: `editar_story_data_especial`) muda os dias que ainda não saíram. **Duplicidade:** `POST …/story-unico` responde `409` se a conta já tem Story de data especial no mesmo dia e horário (envie `permitirDuplicado: true` para agendar mesmo assim). **Leitura do dia** (`/dia`): cada item traz `url_midia` (quando o arquivo ainda existe) e, nos erros, `erro_detalhado` `{motivo, o_que_fazer}` (dia_fechado, conta_pausada, token_ou_permissao, limite_da_meta, midia_recusada, instabilidade, outro).
+
+**Dia fechado:** um Story de Datas especiais só sai num dia fechado se for agendado com `ignorar_dia_fechado: true` (MCP) / `ignorarDiaFechado: true` (corpo do `POST /api/accounts/{id}/story-unico`). Vale só para aquele agendamento; Story Engine, Semana fixa e Clima continuam parados.
 
 A arte precisa ser da mesma conta e o rodízio do Story Engine não muda.
 

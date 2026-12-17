@@ -58,8 +58,14 @@ export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
   {
     name: "agendar_story_data_especial",
     description: "Agenda um Story para uma data (Datas especiais). Sem dias nem ate, agenda só 1 dia. Use dias (1 a 7) para repetir em dias seguidos, ou ate (AAAA-MM-DD) para um período. A mídia vem de midia (arquivo já enviado) OU de arte_id (uma arte do Story Engine da MESMA conta, id de ver_artes_story_engine): o servidor copia o arquivo, sem precisar baixar e subir de novo, e o rodízio do Story Engine não muda. Em dia fechado o Story NÃO sai, a não ser que ignorar_dia_fechado=true.",
-    inputSchema: obj({ conta_id: CONTA, data: { type: "string", description: "AAAA-MM-DD" }, hora: { type: "string", description: "HH:MM" }, dias: { type: "integer" }, ate: { type: "string" }, midia: MIDIA, arte_id: { type: "string", description: "Id de uma arte do Story Engine desta conta (alternativa a midia)." }, ignorar_dia_fechado: { type: "boolean", description: "true = este Story sai mesmo se o dia estiver fechado (ex.: aviso \"estamos fechados\"). Vale só para este agendamento; padrão false." } }, ["conta_id", "data", "hora"]),
-    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/story-unico`, corpo: { data: str(a.data), hora: str(a.hora), dias: a.dias ?? (a.ate ? undefined : 1), ate: a.ate, media: mid(a.midia), ignorarDiaFechado: a.ignorar_dia_fechado === true } }),
+    inputSchema: obj({ conta_id: CONTA, data: { type: "string", description: "AAAA-MM-DD" }, hora: { type: "string", description: "HH:MM" }, dias: { type: "integer" }, ate: { type: "string" }, midia: MIDIA, arte_id: { type: "string", description: "Id de uma arte do Story Engine desta conta (alternativa a midia)." }, ignorar_dia_fechado: { type: "boolean", description: "true = este Story sai mesmo se o dia estiver fechado (ex.: aviso \"estamos fechados\"). Vale só para este agendamento; padrão false." }, permitir_duplicado: { type: "boolean", description: "Por padrão o servidor recusa (409) se já existe Story de data especial desta conta no mesmo dia e horário. true = agendar mesmo assim." } }, ["conta_id", "data", "hora"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/story-unico`, corpo: { data: str(a.data), hora: str(a.hora), dias: a.dias ?? (a.ate ? undefined : 1), ate: a.ate, media: mid(a.midia), ignorarDiaFechado: a.ignorar_dia_fechado === true, permitirDuplicado: a.permitir_duplicado === true } }),
+  },
+  {
+    name: "editar_story_data_especial",
+    description: "Edita um Story de Datas especiais que ainda não saiu: muda o horário (HH:MM, vale para todos os dias pendentes do grupo) e/ou liga/desliga ignorar_dia_fechado. O grupo_id vem de ver_stories_datas_especiais.",
+    inputSchema: obj({ grupo_id: { type: "string" }, hora: { type: "string", description: "HH:MM (opcional)" }, ignorar_dia_fechado: { type: "boolean", description: "Opcional." } }, ["grupo_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/story-unico/${id(a.grupo_id)}`, corpo: { hora: a.hora, ignorarDiaFechado: a.ignorar_dia_fechado } }),
   },
   {
     name: "apagar_story_data_especial",

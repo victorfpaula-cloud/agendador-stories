@@ -75,6 +75,26 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     };
   });
 
+  // Anti-duplicidade: já existe Story de data especial desta conta no mesmo dia e horário?
+  // (protege contra repetir a chamada depois de uma falha no meio). Para agendar mesmo
+  // assim, envie permitirDuplicado: true.
+  if (body?.permitirDuplicado !== true) {
+    const { data: existentes } = await admin
+      .from("story_unico_posts")
+      .select("grupo_id, dia, scheduled_at")
+      .eq("account_id", params.id)
+      .in("scheduled_at", linhas.map((l) => l.scheduled_at))
+      .in("status", ["pending", "publishing", "success"]);
+    if (existentes && existentes.length > 0) {
+      const e = existentes[0] as { grupo_id: string; dia: string; scheduled_at: string };
+      const [a, m, d] = e.dia.split("-");
+      return NextResponse.json(
+        { erro: `Já existe um Story de data especial desta conta em ${d}/${m}/${a} às ${hora} (grupo ${e.grupo_id}). Edite ou apague esse, ou envie permitirDuplicado para agendar mesmo assim.`, grupoId: e.grupo_id },
+        { status: 409 }
+      );
+    }
+  }
+
   const { data: criadas, error } = await admin.from("story_unico_posts").insert(linhas).select("*");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
   return NextResponse.json({ linhas: criadas });
