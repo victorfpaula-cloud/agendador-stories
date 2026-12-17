@@ -1,5 +1,6 @@
 import { lookup } from "dns/promises";
 import { isIP } from "net";
+import { randomUUID } from "crypto";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import { enviarMidiaBuffer } from "@/lib/storage";
 import { ErroDeUso } from "./consultas";
@@ -76,4 +77,24 @@ export async function enviarMidiaPorUrl(admin: Admin, opcoes: { url: string; buc
   const nome = alvo.pathname.split("/").pop() || (ehVideo ? "video.mp4" : "foto.jpg");
   const { url, path } = await enviarMidiaBuffer(admin as never, opcoes.bucket, opcoes.pasta, Buffer.concat(partes), tipo, nome);
   return { url, path, mediaType: ehVideo ? "VIDEO" : "IMAGE" };
+}
+
+// Reaproveita uma arte do Story Engine num novo agendamento: COPIA o arquivo no
+// Storage (o Story agendado apaga o arquivo depois de publicar, então nunca pode
+// apontar para o mesmo arquivo da arte). A arte original e o rodízio do Story
+// Engine ficam intactos. A arte precisa ser da mesma conta.
+export async function copiarArteParaStory(admin: Admin, arteId: string, contaId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(arteId) || !/^[0-9a-f-]{36}$/i.test(contaId)) throw new ErroDeUso("Id inválido.");
+  const { data: item } = await admin.from("story_ciclo_item").select("id, media_path, media_type, thumbnail_data_url, story_ciclo_categoria(account_id)").eq("id", arteId).maybeSingle();
+  if (!item) throw new ErroDeUso("Arte não encontrada.");
+  const cat = item.story_ciclo_categoria as { account_id: string } | { account_id: string }[] | null;
+  const dona = Array.isArray(cat) ? cat[0]?.account_id : cat?.account_id;
+  if (dona !== contaId) throw new ErroDeUso("Essa arte pertence a outra conta.");
+
+  const ext = (String(item.media_path).split(".").pop() || "").toLowerCase();
+  const novo = `unico/${contaId}/${randomUUID()}.${/^[a-z0-9]{1,5}$/.test(ext) ? ext : item.media_type === "VIDEO" ? "mp4" : "jpg"}`;
+  const { error } = await admin.storage.from("story-media").copy(item.media_path, novo);
+  if (error) throw new Error("Não consegui copiar o arquivo da arte.");
+  const { data: pub } = admin.storage.from("story-media").getPublicUrl(novo);
+  return { url: pub.publicUrl, path: novo, mediaType: item.media_type as "IMAGE" | "VIDEO", thumbnailDataUrl: (item.thumbnail_data_url as string | null) ?? null };
 }

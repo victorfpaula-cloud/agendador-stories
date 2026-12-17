@@ -49,6 +49,15 @@ export async function GET(req: Request) {
           responses: resposta("Totais do mês, por conta e por origem, com erros e estoque de artes do Story Engine."),
         },
       },
+      "/categorias/{id}/artes": { get: { summary: "Artes de uma categoria do Story Engine (URL original, tipo, uso)", operationId: "verArtesStoryEngine", parameters: [contaId], responses: resposta("Artes: id, tipo, url, ja_usada, usada_em, vezes_usada. Id = categoria (veja /contas/{id}/story-engine).") } },
+      "/reutilizar-arte": {
+        post: {
+          summary: "Copia uma arte do Story Engine para usar em Datas especiais (chave total)",
+          operationId: "reutilizarArte",
+          requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["arte_id", "conta_id"], properties: { arte_id: { type: "string", format: "uuid" }, conta_id: { type: "string", format: "uuid" } } } } } },
+          responses: resposta("{url, path, mediaType, thumbnailDataUrl} para usar no campo media do story-unico."),
+        },
+      },
       "/contas/{id}/story-engine": { get: { summary: "Categorias do Story Engine de uma conta", operationId: "verStoryEngine", parameters: [contaId], responses: resposta("Categorias, horários, dias e estoque de artes.") } },
       "/contas/{id}/clima": { get: { summary: "Story Weather de uma conta", operationId: "verClima", parameters: [contaId], responses: resposta("Configuração, última leitura e últimos Stories do clima.") } },
     },

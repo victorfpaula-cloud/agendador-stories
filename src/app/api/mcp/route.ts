@@ -4,7 +4,7 @@ import { validarChave, type Escopo } from "@/lib/agente/chaves";
 import { ErroDeUso } from "@/lib/agente/consultas";
 import { FERRAMENTAS } from "@/lib/agente/ferramentas";
 import { FERRAMENTAS_ESCRITA } from "@/lib/agente/escrita";
-import { enviarMidiaPorUrl } from "@/lib/agente/midia";
+import { copiarArteParaStory, enviarMidiaPorUrl } from "@/lib/agente/midia";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300; // publicar um Story pode esperar o Instagram processar o vídeo
@@ -65,6 +65,15 @@ async function tratar(m: Req, ctx: Contexto) {
             await admin.from("agent_api_log").insert({ key_id: ctx.chaveId, chave_nome: ctx.chaveNome, metodo: "POST", caminho: "/api/agente/upload-url" });
             return ok(m.id, { content: [{ type: "text", text: JSON.stringify(r, null, 2) }] });
           }
+          // Agendar Story reaproveitando uma arte do Story Engine: copia o arquivo no Storage.
+          let copia: { path: string } | null = null;
+          if (nome === "agendar_story_data_especial" && args.arte_id && !args.midia) {
+            const admin = createAdminClient();
+            const c2 = await copiarArteParaStory(admin, String(args.arte_id), String(args.conta_id ?? ""));
+            copia = c2;
+            args.midia = { url: c2.url, path: c2.path, tipo: c2.mediaType };
+          }
+          if (nome === "agendar_story_data_especial" && !args.midia) throw new ErroDeUso("Informe midia ou arte_id.");
           const c = escrita!.montar(args);
           const r = await fetch(`${ctx.origem}${c.caminho}`, {
             method: c.metodo,
@@ -73,6 +82,7 @@ async function tratar(m: Req, ctx: Contexto) {
             cache: "no-store",
           });
           const texto = await r.text();
+          if (!r.ok && copia) await createAdminClient().storage.from("story-media").remove([copia.path]).catch(() => null);
           return ok(m.id, { isError: !r.ok, content: [{ type: "text", text: r.ok ? texto || "Feito." : `Erro ${r.status}: ${texto}` }] });
         } catch (e) {
           const msg = e instanceof ErroDeUso || (e instanceof Error && e.message === "Id inválido.") ? (e as Error).message : "Não consegui executar a ação.";

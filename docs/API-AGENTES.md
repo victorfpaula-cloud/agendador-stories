@@ -25,6 +25,7 @@ Sem chave válida a resposta é `401`.
 | `GET /erros` | Erros recentes que precisam de atenção, com o motivo |
 | `GET /resultados?mes=AAAA-MM` | Posts por conta no mês (padrão: mês atual), por origem, com erros e artes novas do Story Engine |
 | `GET /contas/{id}/story-engine` | Categorias do Story Engine: horários, dias, total de artes e artes novas |
+| `GET /categorias/{id}/artes` | Artes de uma categoria do Story Engine: `id`, `tipo`, `url` (arquivo original), `ja_usada`, `usada_em`, `vezes_usada` (mais descansadas primeiro). O id da categoria vem de `/contas/{id}/story-engine` |
 | `GET /contas/{id}/clima` | Story Weather: configuração, última leitura e últimos 10 Stories |
 | `GET /openapi.json` | Descrição OpenAPI desta API (não exige chave) |
 
@@ -40,7 +41,7 @@ Endpoint: `POST https://SEU-DOMINIO/api/mcp` (MCP via HTTP, sem estado), com o m
 cabeçalho `Authorization: Bearer sb_…`.
 
 Ferramentas (todas somente leitura): `listar_contas`, `ver_dia`, `ver_erros`,
-`ver_resultados`, `ver_story_engine`, `ver_clima` — espelham as rotas acima.
+`ver_resultados`, `ver_story_engine`, `ver_artes_story_engine`, `ver_clima` — espelham as rotas acima.
 
 ## Controle total (escrita)
 
@@ -58,6 +59,8 @@ Com uma chave de controle total, o agente pode chamar as **mesmas rotas que o ap
 | Pausar/retomar conta, Facebook | `PATCH /api/accounts/{id}` |
 | Reconectar / relatório | `POST /api/accounts/{id}/reconectar` · `POST …/relatorio/enviar` |
 | Enviar mídia | `POST /api/agente/upload-url` (link https público) ou `POST /api/uploads/signed-url` |
+
+**Reaproveitar arte do banco de imagens:** `GET /api/agente/categorias/{id}/artes` lista as artes; para agendar em Datas especiais sem baixar e subir de novo, use `POST /api/agente/reutilizar-arte` `{arte_id, conta_id}` (copia o arquivo e devolve `{url, path, mediaType}` para o campo `media` do story-unico) ou, no MCP, `agendar_story_data_especial` com `arte_id`. A arte precisa ser da mesma conta e o rodízio do Story Engine não muda.
 
 Fluxo para postar com mídia: (1) `POST /api/agente/upload-url` com `{url, bucket, pasta}` →
 `{url, path, mediaType}`; (2) usar isso em `media` do post. No MCP, as ferramentas de escrita

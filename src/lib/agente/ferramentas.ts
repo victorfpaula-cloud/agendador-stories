@@ -1,5 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
-import { listarContas, verClima, verDia, verErros, verResultados, verStoryEngine } from "./consultas";
+import { listarContas, verArtesStoryEngine, verClima, verDia, verErros, verResultados, verStoryEngine } from "./consultas";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -47,6 +47,12 @@ export const FERRAMENTAS: Ferramenta[] = [
     description: "Categorias do Story Engine de uma conta: horários, dias da semana, total de artes e quantas nunca foram usadas.",
     inputSchema: { type: "object", properties: { conta_id: { type: "string", description: "Id da conta (listar_contas)." } }, required: ["conta_id"], additionalProperties: false },
     executar: (a, args) => verStoryEngine(a, texto(args.conta_id) ?? ""),
+  },
+  {
+    name: "ver_artes_story_engine",
+    description: "Lista as artes (fotos/vídeos) de uma categoria do Story Engine: id, tipo, URL pública do arquivo original, se já foi usada, quando e quantas vezes. Ordenadas das mais descansadas (nunca usadas) para as usadas mais recentemente. O id da categoria vem de ver_story_engine.",
+    inputSchema: { type: "object", properties: { categoria_id: { type: "string", description: "Id da categoria (ver_story_engine)." } }, required: ["categoria_id"], additionalProperties: false },
+    executar: (a, args) => verArtesStoryEngine(a, texto(args.categoria_id) ?? ""),
   },
   {
     name: "ver_clima",

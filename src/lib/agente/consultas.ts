@@ -121,6 +121,7 @@ export async function verStoryEngine(admin: Admin, contaId: string) {
   return {
     conta_id: contaId,
     categorias: ((cats ?? []) as Cat[]).map((c) => ({
+      id: c.id,
       nome: c.nome,
       ativa: c.ativa,
       dias_da_semana: c.dias_semana, // 1 = segunda ... 7 = domingo
@@ -145,5 +146,30 @@ export async function verClima(admin: Admin, contaId: string) {
     configurado: !!c,
     config: c ? { ligado: c.ativo, cidade: c.cidade, chuva: c.chuva_ativa, calor: c.calor_ativo, calor_graus: c.calor_graus, frio: c.frio_ativo, frio_graus: c.frio_graus, janela: `${String(c.janela_inicio).slice(0, 5)}–${String(c.janela_fim).slice(0, 5)}`, ultima_checagem: c.ultima_checagem, ultima_leitura: c.ultima_leitura } : null,
     ultimos_stories: posts.data ?? [],
+  };
+}
+
+// Artes (fotos/vídeos) de uma categoria do Story Engine, com a URL pública do
+// arquivo original (a mesma que foi enviada), tipo e uso. Mais "descansadas"
+// primeiro: nunca usadas, depois as usadas há mais tempo.
+export async function verArtesStoryEngine(admin: Admin, categoriaId: string) {
+  if (!ehId(categoriaId)) throw new ErroDeUso("Categoria inválida.");
+  const { data: cat, error: e1 } = await admin.from("story_ciclo_categoria").select("id, nome, account_id").eq("id", categoriaId).maybeSingle();
+  if (e1) throw new Error("Não consegui ler a categoria.");
+  if (!cat) throw new ErroDeUso("Categoria não encontrada.");
+  const [itens, conta] = await Promise.all([
+    admin.from("story_ciclo_item").select("id, media_url, media_type, usado_em, vezes_usado, created_at").eq("category_id", categoriaId),
+    admin.from("accounts").select("name").eq("id", cat.account_id).maybeSingle(),
+  ]);
+  if (itens.error) throw new Error("Não consegui ler as artes.");
+  type Item = { id: string; media_url: string; media_type: string; usado_em: string | null; vezes_usado: number | null; created_at: string };
+  const artes = ((itens.data ?? []) as Item[])
+    .sort((a, b) => (a.usado_em ?? "").localeCompare(b.usado_em ?? "") || a.created_at.localeCompare(b.created_at))
+    .map((i) => ({ id: i.id, tipo: i.media_type, url: i.media_url, ja_usada: !!i.usado_em, usada_em: i.usado_em, vezes_usada: i.vezes_usado ?? 0, criada_em: i.created_at }));
+  return {
+    categoria: { id: cat.id, nome: cat.nome, conta_id: cat.account_id, conta: (conta.data as { name: string } | null)?.name?.trim() ?? null },
+    total: artes.length,
+    artes,
+    observacao: "usada_em = última vez que o Story Engine publicou a arte. Reaproveitar a arte em Datas especiais não altera esse registro.",
   };
 }
