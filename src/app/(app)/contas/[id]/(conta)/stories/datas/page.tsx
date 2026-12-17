@@ -10,7 +10,7 @@ export default async function DatasEspeciaisPage({ params }: { params: { id: str
   // Agendamento Único: dias ainda por sair (ou com erro) de cada agendamento.
   const { data: unicos } = await admin
     .from("story_unico_posts")
-    .select("id, grupo_id, dia, scheduled_at, status, error_message, thumbnail_data_url")
+    .select("id, grupo_id, dia, scheduled_at, status, error_message, thumbnail_data_url, ignora_dia_fechado")
     .eq("account_id", params.id)
     .in("status", ["pending", "publishing", "error", "success"])
     .gte("scheduled_at", new Date(Date.now() - 3 * 86_400_000).toISOString())

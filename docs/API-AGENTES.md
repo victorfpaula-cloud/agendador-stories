@@ -60,7 +60,9 @@ Com uma chave de controle total, o agente pode chamar as **mesmas rotas que o ap
 | Reconectar / relatório | `POST /api/accounts/{id}/reconectar` · `POST …/relatorio/enviar` |
 | Enviar mídia | `POST /api/agente/upload-url` (link https público) ou `POST /api/uploads/signed-url` |
 
-**Reaproveitar arte do banco de imagens:** `GET /api/agente/categorias/{id}/artes` lista as artes; para agendar em Datas especiais sem baixar e subir de novo, use `POST /api/agente/reutilizar-arte` `{arte_id, conta_id}` (copia o arquivo e devolve `{url, path, mediaType}` para o campo `media` do story-unico) ou, no MCP, `agendar_story_data_especial` com `arte_id`. A arte precisa ser da mesma conta e o rodízio do Story Engine não muda.
+**Reaproveitar arte do banco de imagens:** `GET /api/agente/categorias/{id}/artes` lista as artes; para agendar em Datas especiais sem baixar e subir de novo, use `POST /api/agente/reutilizar-arte` `{arte_id, conta_id}` (copia o arquivo e devolve `{url, path, mediaType}` para o campo `media` do story-unico) ou, no MCP, `agendar_story_data_especial` com `arte_id`. **Dia fechado:** um Story de Datas especiais só sai num dia fechado se for agendado com `ignorar_dia_fechado: true` (MCP) / `ignorarDiaFechado: true` (corpo do `POST /api/accounts/{id}/story-unico`). Vale só para aquele agendamento; Story Engine, Semana fixa e Clima continuam parados.
+
+A arte precisa ser da mesma conta e o rodízio do Story Engine não muda.
 
 Fluxo para postar com mídia: (1) `POST /api/agente/upload-url` com `{url, bucket, pasta}` →
 `{url, path, mediaType}`; (2) usar isso em `media` do post. No MCP, as ferramentas de escrita

@@ -5,6 +5,7 @@ import { prepararImagem } from "@/lib/imagemCliente";
 import { confirmarProporcaoStory } from "@/lib/proporcao";
 import { enviarMidiaDireto } from "@/lib/uploadDireto";
 import { gerarThumbnail } from "@/lib/thumbnail";
+import Switch from "@/components/ui/Switch";
 
 // Um dia de um Agendamento Único (linhas do mesmo agendamento dividem grupo_id).
 export type UnicoLinha = {
@@ -15,6 +16,7 @@ export type UnicoLinha = {
   status: "pending" | "publishing" | "success" | "error";
   error_message: string | null;
   thumbnail_data_url: string | null;
+  ignora_dia_fechado?: boolean;
 };
 
 const BUCKET_STORIES = "story-media";
@@ -94,6 +96,7 @@ function AgendamentoUnico({
   // "dias" = N dias seguidos a partir da data; "periodo" = de uma data até outra.
   const [modo, setModo] = useState<"dias" | "periodo">("dias");
   const [ate, setAte] = useState("");
+  const [ignorarFechado, setIgnorarFechado] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
@@ -135,6 +138,7 @@ function AgendamentoUnico({
           hora,
           ...(modo === "periodo" ? { ate } : { dias }),
           media: { ...media, thumbnailDataUrl },
+          ...(ignorarFechado ? { ignorarDiaFechado: true } : {}),
         }),
       });
       onCriado(json.linhas as UnicoLinha[]);
@@ -144,6 +148,7 @@ function AgendamentoUnico({
       setHora("");
       setDias(1);
       setAte("");
+      setIgnorarFechado(false);
       setOk(true);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao agendar.");
@@ -251,6 +256,13 @@ function AgendamentoUnico({
             </select>
           </label>
         )}
+        <div className="flex items-center gap-3 rounded-lg bg-amber-50 p-2.5 ring-1 ring-amber-200">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-amber-800">Sai mesmo com o dia fechado</p>
+            <p className="text-xs text-amber-700">Para avisos como &quot;estamos fechados&quot;. Vale só para este agendamento: Story Engine, Semana fixa e Clima continuam parados no dia fechado.</p>
+          </div>
+          <Switch ligado={ignorarFechado} onChange={setIgnorarFechado} desabilitado={enviando} rotulo="Sai mesmo com o dia fechado" />
+        </div>
         <button type="button" onClick={agendar} disabled={enviando} className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
           {enviando ? "Agendando…" : "Agendar"}
         </button>
@@ -274,6 +286,7 @@ function AgendamentoUnico({
                   )}
                   <div className="flex-1">
                     <strong>{fmtHora(ordenadas[0].scheduled_at)}</strong> · {ordenadas.length} {ordenadas.length === 1 ? "dia" : "dias"} · {postados} de {ordenadas.length} postados
+                    {ordenadas.some((l) => l.ignora_dia_fechado) && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">sai mesmo com dia fechado</span>}
                   </div>
                   {temPendente && (
                     <button onClick={() => cancelar(grupoId)} className="text-red-600 underline">

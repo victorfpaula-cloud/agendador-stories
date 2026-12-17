@@ -22,6 +22,8 @@ export type ItemDoDia = {
   detalhe: string | null;
   status: StatusItem;
   erro: string | null;
+  // Story de data especial que sai mesmo com o dia fechado.
+  ignoraDiaFechado?: boolean;
 };
 
 export const ROTULO_ORIGEM: Record<OrigemItem, string> = {
@@ -95,7 +97,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     admin.from("story_ciclo_horario").select("id, category_id, horario, is_active"),
     filtraConta(admin.from("story_ciclo_categoria").select("id, account_id, nome, dias_semana, ativa")),
     filtraConta(admin.from("story_ciclo_posts").select("id, account_id, category_id, horario_id, status, scheduled_at, error_message").eq("dia", dia)),
-    filtraConta(admin.from("story_unico_posts").select("id, account_id, scheduled_at, status, error_message").eq("dia", dia)),
+    filtraConta(admin.from("story_unico_posts").select("id, account_id, scheduled_at, status, error_message, ignora_dia_fechado").eq("dia", dia)),
     admin
       .from("feed_posts")
       .select("id, caption, media_type, scheduled_at, feed_post_accounts(id, account_id, status, error_message)")
@@ -198,7 +200,8 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       contaId: u.account_id,
       origem: "unico",
       titulo: "Story de data especial",
-      detalhe: null,
+      detalhe: u.ignora_dia_fechado ? "Sai mesmo com o dia fechado" : null,
+      ignoraDiaFechado: !!u.ignora_dia_fechado,
       status: u.status === "success" ? "publicado" : u.status === "error" ? (u.error_message === MENSAGEM_DIA_FECHADO ? "fechado" : "erro") : "agendado",
       erro: u.status === "error" && u.error_message !== MENSAGEM_DIA_FECHADO ? (u.error_message ?? null) : null,
     });
@@ -248,7 +251,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
   // Conta pausada / dia fechado: o que ainda ia sair não vai sair.
   for (const item of itens) {
     if (item.status !== "agendado") continue;
-    if (fechados.has(chaveDiaFechado(item.contaId, dia))) item.status = "fechado";
+    if (fechados.has(chaveDiaFechado(item.contaId, dia)) && !item.ignoraDiaFechado) item.status = "fechado";
     else if (contas.get(item.contaId)?.ativa === false) item.status = "pausado";
   }
 

@@ -24,3 +24,8 @@ create table public.story_unico_posts (
 create index story_unico_posts_conta_idx on public.story_unico_posts (account_id, scheduled_at);
 create index story_unico_posts_pend_idx on public.story_unico_posts (status, scheduled_at);
 alter table public.story_unico_posts enable row level security;
+
+-- Story que SAI mesmo com o dia fechado (ex.: aviso "estamos fechados"). Só vale
+-- para a linha marcada; Story Engine, Semana fixa e Clima continuam parados.
+-- Aplicado em produção (migração "story_unico_ignora_dia_fechado").
+alter table public.story_unico_posts add column if not exists ignora_dia_fechado boolean not null default false;

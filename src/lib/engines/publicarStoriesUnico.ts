@@ -51,7 +51,8 @@ export async function executarPublicarStoriesUnico(admin: ReturnType<typeof crea
   }
 
   for (const item of lista) {
-    if (fechados.has(chaveDiaFechado(item.account_id, item.dia))) {
+    // Story marcado para sair mesmo com o dia fechado (ex.: aviso "estamos fechados").
+    if (!(item as { ignora_dia_fechado?: boolean }).ignora_dia_fechado && fechados.has(chaveDiaFechado(item.account_id, item.dia))) {
       await admin.from("story_unico_posts").update({ status: "error", error_message: MENSAGEM_DIA_FECHADO }).eq("id", item.id).eq("status", "pending");
       resultados.push({ id: item.id, status: "fechado" });
       await limparArquivoSeAcabou(item.grupo_id, item.media_path);

@@ -57,9 +57,9 @@ export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
   },
   {
     name: "agendar_story_data_especial",
-    description: "Agenda um Story para uma data (Datas especiais). Sem dias nem ate, agenda só 1 dia. Use dias (1 a 7) para repetir em dias seguidos, ou ate (AAAA-MM-DD) para um período. A mídia vem de midia (arquivo já enviado) OU de arte_id (uma arte do Story Engine da MESMA conta, id de ver_artes_story_engine): o servidor copia o arquivo, sem precisar baixar e subir de novo, e o rodízio do Story Engine não muda.",
-    inputSchema: obj({ conta_id: CONTA, data: { type: "string", description: "AAAA-MM-DD" }, hora: { type: "string", description: "HH:MM" }, dias: { type: "integer" }, ate: { type: "string" }, midia: MIDIA, arte_id: { type: "string", description: "Id de uma arte do Story Engine desta conta (alternativa a midia)." } }, ["conta_id", "data", "hora"]),
-    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/story-unico`, corpo: { data: str(a.data), hora: str(a.hora), dias: a.dias ?? (a.ate ? undefined : 1), ate: a.ate, media: mid(a.midia) } }),
+    description: "Agenda um Story para uma data (Datas especiais). Sem dias nem ate, agenda só 1 dia. Use dias (1 a 7) para repetir em dias seguidos, ou ate (AAAA-MM-DD) para um período. A mídia vem de midia (arquivo já enviado) OU de arte_id (uma arte do Story Engine da MESMA conta, id de ver_artes_story_engine): o servidor copia o arquivo, sem precisar baixar e subir de novo, e o rodízio do Story Engine não muda. Em dia fechado o Story NÃO sai, a não ser que ignorar_dia_fechado=true.",
+    inputSchema: obj({ conta_id: CONTA, data: { type: "string", description: "AAAA-MM-DD" }, hora: { type: "string", description: "HH:MM" }, dias: { type: "integer" }, ate: { type: "string" }, midia: MIDIA, arte_id: { type: "string", description: "Id de uma arte do Story Engine desta conta (alternativa a midia)." }, ignorar_dia_fechado: { type: "boolean", description: "true = este Story sai mesmo se o dia estiver fechado (ex.: aviso \"estamos fechados\"). Vale só para este agendamento; padrão false." } }, ["conta_id", "data", "hora"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/story-unico`, corpo: { data: str(a.data), hora: str(a.hora), dias: a.dias ?? (a.ate ? undefined : 1), ate: a.ate, media: mid(a.midia), ignorarDiaFechado: a.ignorar_dia_fechado === true } }),
   },
   {
     name: "apagar_story_data_especial",

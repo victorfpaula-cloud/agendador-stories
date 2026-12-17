@@ -71,6 +71,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       media_path: m.path,
       media_type: m.mediaType,
       thumbnail_data_url: m.thumbnailDataUrl ?? null,
+      ignora_dia_fechado: body?.ignorarDiaFechado === true,
     };
   });
 
