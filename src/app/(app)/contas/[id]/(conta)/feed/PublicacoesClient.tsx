@@ -65,7 +65,7 @@ function paraCampoDataHora(iso: string): string {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).formatToParts(new Date(iso));
   const get = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
@@ -540,7 +540,7 @@ function CardPost({
         {(post.colaboradores ?? []).length > 0 && (
           <p className="mt-1 text-xs text-brand-700">Collab com {(post.colaboradores ?? []).map((c) => `@${c}`).join(", ")}</p>
         )}
-        {post.status === "error" && post.error_message && (
+        {post.status === "error" && post.error_message && !contas.some((c) => c.status === "error" && c.error_message === post.error_message) && (
           <p className="mt-1 text-xs text-red-600">{post.error_message}</p>
         )}
         {contas

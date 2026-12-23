@@ -13,8 +13,8 @@ type Admin = ReturnType<typeof createAdminClient>;
 
 export class ErroDeUso extends Error {}
 
-const ehDia = (d: unknown): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(`${d}T12:00:00Z`).getTime());
-const ehId = (d: unknown): d is string => typeof d === "string" && /^[0-9a-f-]{36}$/i.test(d);
+export const ehDia = (d: unknown): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(`${d}T12:00:00Z`).getTime());
+export const ehId = (d: unknown): d is string => typeof d === "string" && /^[0-9a-f-]{36}$/i.test(d);
 
 // Traduz a mensagem crua de erro numa categoria + o que fazer. Heurística por
 // texto; a mensagem original continua em `erro`.
@@ -42,6 +42,7 @@ function item(i: ItemDoDia, nomes: Map<string, string>) {
     erro: i.erro,
     erro_detalhado: classificarErro(i.erro),
     url_midia: i.midiaUrl ?? null,
+    ...(i.ref ?? {}), // slot_id, horario_id, grupo_id ou post_id: serve nas ferramentas de editar/apagar
   };
 }
 
@@ -55,7 +56,7 @@ export async function listarContas(admin: Admin) {
   };
 }
 
-async function nomesDasContas(admin: Admin) {
+export async function nomesDasContas(admin: Admin) {
   const { data } = await admin.from("accounts").select("id, name");
   return new Map(((data ?? []) as { id: string; name: string }[]).map((c) => [c.id, c.name.trim()]));
 }
@@ -122,7 +123,7 @@ export async function verResultados(admin: Admin, mes?: string) {
 // Categorias do Story Engine de uma conta, com horários e estoque de artes.
 export async function verStoryEngine(admin: Admin, contaId: string) {
   if (!ehId(contaId)) throw new ErroDeUso("Conta inválida.");
-  const { data: cats, error } = await admin.from("story_ciclo_categoria").select("id, nome, ativa, dias_semana, valida_de, valida_ate, story_ciclo_horario(horario, is_active)").eq("account_id", contaId).order("created_at", { ascending: true });
+  const { data: cats, error } = await admin.from("story_ciclo_categoria").select("id, nome, ativa, dias_semana, valida_de, valida_ate, story_ciclo_horario(id, horario, is_active)").eq("account_id", contaId).order("created_at", { ascending: true });
   if (error) throw new Error("Não consegui ler o Story Engine.");
   const ids = (cats ?? []).map((c: { id: string }) => c.id);
   const cont = new Map<string, { total: number; novas: number }>();
@@ -135,7 +136,7 @@ export async function verStoryEngine(admin: Admin, contaId: string) {
       cont.set(i.category_id, c);
     }
   }
-  type Cat = { id: string; nome: string; ativa: boolean; dias_semana: number[]; valida_de: string | null; valida_ate: string | null; story_ciclo_horario: { horario: string; is_active: boolean }[] | null };
+  type Cat = { id: string; nome: string; ativa: boolean; dias_semana: number[]; valida_de: string | null; valida_ate: string | null; story_ciclo_horario: { id: string; horario: string; is_active: boolean }[] | null };
   return {
     conta_id: contaId,
     categorias: ((cats ?? []) as Cat[]).map((c) => ({
@@ -146,6 +147,7 @@ export async function verStoryEngine(admin: Admin, contaId: string) {
       valida_de: c.valida_de, // período opcional, inclusivo; null = sem limite
       valida_ate: c.valida_ate,
       horarios: (c.story_ciclo_horario ?? []).filter((h) => h.is_active).map((h) => h.horario.slice(0, 5)).sort(),
+      horarios_detalhe: (c.story_ciclo_horario ?? []).map((h) => ({ horario_id: h.id, horario: h.horario.slice(0, 5), ativo: h.is_active })).sort((a, b) => a.horario.localeCompare(b.horario)),
       artes_total: cont.get(c.id)?.total ?? 0,
       artes_novas: cont.get(c.id)?.novas ?? 0,
     })),
@@ -155,16 +157,18 @@ export async function verStoryEngine(admin: Admin, contaId: string) {
 // Configuração e últimos Stories do clima de uma conta.
 export async function verClima(admin: Admin, contaId: string) {
   if (!ehId(contaId)) throw new ErroDeUso("Conta inválida.");
-  const [cfg, posts] = await Promise.all([
+  const [cfg, posts, artes] = await Promise.all([
     admin.from("story_weather_config").select("ativo, cidade, chuva_ativa, calor_ativo, calor_graus, frio_ativo, frio_graus, janela_inicio, janela_fim, ultima_checagem, ultima_leitura").eq("account_id", contaId).maybeSingle(),
     admin.from("story_weather_posts").select("tipo, dia, status, error_message, published_at").eq("account_id", contaId).order("created_at", { ascending: false }).limit(10),
+    admin.from("story_weather_itens").select("id, tipo, media_url, media_type, usado_em").eq("account_id", contaId).order("created_at", { ascending: true }),
   ]);
-  if (cfg.error || posts.error) throw new Error("Não consegui ler o clima.");
+  if (cfg.error || posts.error || artes.error) throw new Error("Não consegui ler o clima.");
   const c = cfg.data as Record<string, unknown> | null;
   return {
     conta_id: contaId,
     configurado: !!c,
     config: c ? { ligado: c.ativo, cidade: c.cidade, chuva: c.chuva_ativa, calor: c.calor_ativo, calor_graus: c.calor_graus, frio: c.frio_ativo, frio_graus: c.frio_graus, janela: `${String(c.janela_inicio).slice(0, 5)}–${String(c.janela_fim).slice(0, 5)}`, ultima_checagem: c.ultima_checagem, ultima_leitura: c.ultima_leitura } : null,
+    artes: ((artes.data ?? []) as { id: string; tipo: string; media_url: string; media_type: string; usado_em: string | null }[]).map((i) => ({ item_id: i.id, clima: i.tipo, tipo: i.media_type, url: i.media_url, usada_em: i.usado_em })),
     ultimos_stories: posts.data ?? [],
   };
 }
@@ -208,7 +212,7 @@ export async function verStoriesDatasEspeciais(admin: Admin, contaId: string) {
   type L = { id: string; grupo_id: string; dia: string; scheduled_at: string; status: string; error_message: string | null; ignora_dia_fechado: boolean; media_url: string | null };
   const grupos = new Map<string, L[]>();
   for (const l of (data ?? []) as L[]) grupos.set(l.grupo_id, [...(grupos.get(l.grupo_id) ?? []), l]);
-  const hora = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+  const hora = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
   return {
     conta_id: contaId,
     agendamentos: Array.from(grupos.entries()).map(([grupo_id, ls]) => ({

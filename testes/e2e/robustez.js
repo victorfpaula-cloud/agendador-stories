@@ -100,5 +100,25 @@ const ver = async (t, id) => (await dump(t)).find((x) => x.id === id);
       const r = await cron('gerar-tudo'); eq(r.status, 200); eq((await dump('story_ciclo_posts')).some((x) => x.horario_id === h.id), gera);
     });
   }
+  await caso('Semana fixa: preso não é publicado de novo; depois fecha com 1 aviso', async () => {
+    const slot = (await dump('schedule_slots'))[0];
+    const sp = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const dow = new Date(hojeSP() + 'T12:00:00Z').getUTCDay() || 7;
+    await set('schedule_slots', { id: slot.id, patch: { is_active: true, day_of_week: dow, time_of_day: sp.format(new Date(Date.now() - 12 * 60000)) + ':00' } });
+    for (const l of (await dump('publish_log')).filter((x) => x.slot_id === slot.id)) await set('publish_log', { id: l.id, patch: { scheduled_for: '2026-01-01' } });
+    const l = await set('publish_log', { row: { slot_id: slot.id, account_id: slot.account_id, scheduled_for: hojeSP(), status: 'publishing', tentativas: 1, updated_at: min(11) } });
+    await cron('publicar-tudo'); let d = await ver('publish_log', l.id); eq([d.status, d.tentativas], ['publishing', 1], 'aos 11 min');
+    await set('schedule_slots', { id: slot.id, patch: { time_of_day: sp.format(new Date(Date.now() - 26 * 60000)) + ':00' } }); await set('publish_log', { id: l.id, patch: { updated_at: min(25) } }); const e = emails(); await cron('publicar-tudo');
+    d = await ver('publish_log', l.id); eq([d.status, d.tentativas], ['error', 1], 'aos 25 min'); eq(emails() - e, 1);
+  });
+  await caso('motor que vai e volta: não manda e-mail toda hora', async () => {
+    const e = emails();
+    for (let v = 0; v < 2; v++) { await fail([{ path: '/rest/v1/schedule_slots', times: 99, ...ERRO }]); for (let i = 0; i < 3; i++) await cron('publicar-tudo'); await fail([]); await cron('publicar-tudo'); }
+    eq(emails() - e, 1);
+  });
+  await caso('erro ao iniciar a publicação aparece (500) e o Story continua na fila', async () => {
+    const u = await unico(); await fail([{ path: '/rest/v1/story_unico_posts', method: 'PATCH', times: 99, ...ERRO }]);
+    const r = await cron('publicar-tudo'); eq(r.status, 500); if (!/iniciar/.test(r.json.storiesUnico.erro)) throw new Error(JSON.stringify(r.json.storiesUnico)); eq((await ver('story_unico_posts', u.id)).status, 'pending');
+  });
   console.log(`\nPASS ${ok}  FAIL ${nok}`); process.exit(nok ? 1 : 0);
 })();

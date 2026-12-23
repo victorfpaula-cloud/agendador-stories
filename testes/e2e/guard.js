@@ -11,7 +11,7 @@ const origFetch = globalThis.fetch;
 if (origFetch) {
   globalThis.fetch = function guardedFetch(input, init) {
     let url = '';
-    try { url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url; const h = new URL(url).hostname; if (!LOCAL.has(h)) { record('fetch', h, url); return Promise.reject(new TypeError('e2e-guard: blocked external request to ' + h)); } } catch (e) { if (e instanceof TypeError && /e2e-guard/.test(e.message)) throw e; }
+    try { url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url; const h = new URL(url).hostname; const falsa = respostaFalsa(url); if (falsa) return Promise.resolve(falsa); if (h === 'api.resend.com' && process.env.RESEND_API_KEY === 'falsa') { record('fetch', h, url); return Promise.resolve(Response.json({ id: 'falso' })); } if (!LOCAL.has(h)) { record('fetch', h, url); return Promise.reject(new TypeError('e2e-guard: blocked external request to ' + h)); } } catch (e) { if (e instanceof TypeError && /e2e-guard/.test(e.message)) throw e; }
     return origFetch.apply(this, arguments);
   };
 }
@@ -29,4 +29,21 @@ for (const mod of ['http', 'https']) {
       return orig.apply(this, args);
     };
   }
+}
+
+// Leituras simuladas (nada sai da máquina): um "arquivo público" e o desempenho do Instagram.
+function respostaFalsa(url) {
+  const u = new URL(url);
+  if (u.hostname === '203.0.113.5') {
+    if (u.pathname.endsWith('.txt')) return new Response('oi', { headers: { 'content-type': 'text/plain' } });
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    return new Response(png, { headers: { 'content-type': 'image/png' } });
+  }
+  const campos = u.searchParams.get('fields') || '';
+  if (u.hostname === 'graph.facebook.com' && campos.startsWith('followers_count')) return Response.json({ followers_count: 1234, media_count: 80 });
+  if (u.hostname === 'graph.facebook.com' && campos.includes('like_count')) return Response.json({ data: [
+    { id: '1', caption: 'a', media_type: 'VIDEO', media_product_type: 'REELS', timestamp: '2026-12-19T01:30:00+0000', like_count: 90, comments_count: 10 },
+    { id: '2', caption: 'b', media_type: 'IMAGE', timestamp: '2026-12-15T15:00:00+0000', like_count: 20, comments_count: 0 },
+  ] });
+  return null;
 }

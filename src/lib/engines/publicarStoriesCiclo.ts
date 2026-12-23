@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarStory, MetaApiError } from "@/lib/meta";
 import { crossPostStoryFacebook } from "@/lib/crossPostStoryFacebook";
 import { enviarEmail } from "@/lib/email";
+import { PARAR_STORIES_MS } from "@/lib/engines/orcamento";
 import { recuperarStoriesTravados } from "@/lib/engines/travados";
 import { restaurarDoBackup } from "@/lib/backupCiclo";
 import { MENSAGEM_DIA_FECHADO, exigirDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
@@ -58,6 +59,7 @@ const TOLERANCIA_ATRASO_MS = 2 * 60 * 60 * 1000;
 export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof createAdminClient>) {
   const agoraISO = new Date().toISOString();
 
+  const inicio = Date.now();
   await recuperarStoriesTravados(admin, "story_ciclo_posts", "Story Engine");
 
   const { data: devidos, error } = await admin
@@ -104,7 +106,10 @@ export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof crea
     });
   }
 
+  let erroDeFila: string | null = null;
+
   for (const item of (devidos ?? []) as (StoryCicloPost & { accounts: Account })[]) {
+    if (Date.now() - inicio > PARAR_STORIES_MS) break; // ver orcamento.ts
     // Dia fechado: cancela esse Story (não fica pendente pra sair no dia
     // seguinte) e devolve a imagem pra fila da categoria.
     if (fechados.has(chaveDiaFechado(item.account_id, item.dia))) {
@@ -131,13 +136,14 @@ export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof crea
       continue;
     }
 
-    const { data: reivindicado } = await admin
+    const { data: reivindicado, error: erroReivindicar } = await admin
       .from("story_ciclo_posts")
       .update({ status: "publishing", reivindicado_em: new Date().toISOString() })
       .eq("id", item.id)
       .eq("status", "pending")
       .select("id");
 
+    if (erroReivindicar) erroDeFila = erroReivindicar.message;
     if (!reivindicado || reivindicado.length === 0) continue;
 
     const conta = item.accounts;
@@ -224,6 +230,7 @@ export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof crea
     falhas: resultados.filter((r) => r.status === "error").length,
     detalhes: resultados,
     podados,
+    ...(erroDeFila ? { erro: `Não consegui iniciar publicações: ${erroDeFila}` } : {}),
   };
 }
 

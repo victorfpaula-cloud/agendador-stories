@@ -27,6 +27,8 @@ export type ItemDoDia = {
   ignoraDiaFechado?: boolean;
   // Link do arquivo, quando ainda existe (some depois de publicar em alguns tipos).
   midiaUrl?: string | null;
+  // Ids para agir sobre o item (usados pela API de agentes).
+  ref?: Record<string, string>;
 };
 
 export const ROTULO_ORIGEM: Record<OrigemItem, string> = {
@@ -58,7 +60,7 @@ export function dataCurta(dataISO: string): string {
 }
 
 function horaSP(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
 function minutosDe(hhmm: string): number {
@@ -100,7 +102,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     admin.from("story_ciclo_horario").select("id, category_id, horario, is_active"),
     filtraConta(admin.from("story_ciclo_categoria").select("id, account_id, nome, dias_semana, ativa, valida_de, valida_ate")),
     filtraConta(admin.from("story_ciclo_posts").select("id, account_id, category_id, horario_id, status, scheduled_at, error_message, media_url").eq("dia", dia)),
-    filtraConta(admin.from("story_unico_posts").select("id, account_id, scheduled_at, status, error_message, ignora_dia_fechado, media_url").eq("dia", dia)),
+    filtraConta(admin.from("story_unico_posts").select("id, grupo_id, account_id, scheduled_at, status, error_message, ignora_dia_fechado, media_url").eq("dia", dia)),
     admin
       .from("feed_posts")
       .select("id, caption, media_type, scheduled_at, feed_post_accounts(id, account_id, status, error_message)")
@@ -128,6 +130,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     const hora = String(s.time_of_day).slice(0, 5);
     itens.push({
       chave: `semana-${s.id}`,
+      ref: { slot_id: s.id },
       dia,
       hora,
       minutos: minutosDe(hora),
@@ -162,6 +165,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     const post = postPorHorario.get(h.id);
     itens.push({
       chave: `engine-${h.id}`,
+      ref: { categoria_id: h.category_id, horario_id: h.id },
       dia,
       hora: post?.scheduled_at ? horaSP(post.scheduled_at) : hora,
       minutos: minutosDe(post?.scheduled_at ? horaSP(post.scheduled_at) : hora),
@@ -181,6 +185,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     const hora = p.scheduled_at ? horaSP(p.scheduled_at) : "00:00";
     itens.push({
       chave: `engine-post-${p.id}`,
+      ref: { categoria_id: p.category_id },
       dia,
       hora,
       minutos: minutosDe(hora),
@@ -200,6 +205,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     const hora = horaSP(u.scheduled_at);
     itens.push({
       chave: `unico-${u.id}`,
+      ref: { grupo_id: u.grupo_id },
       dia,
       hora,
       minutos: minutosDe(hora),
@@ -222,6 +228,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       if (!contaConhecida(fa.account_id)) continue;
       itens.push({
         chave: `feed-${f.id}-${fa.id}`,
+        ref: { post_id: f.id },
         dia,
         hora,
         minutos: minutosDe(hora),

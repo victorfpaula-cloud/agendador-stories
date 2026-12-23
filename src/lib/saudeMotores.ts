@@ -40,20 +40,23 @@ export async function registrarSaude(admin: Admin, resultados: Record<string, un
         ...(avisar ? { avisado_em: agora } : {}),
       });
       if (!avisar || erroGravar) continue; // sem gravar o aviso, repetiria a cada rodada
-      await enviarEmail({
+      const enviado = await enviarEmail({
         assunto: `Atenção: ${f.motor} falhou ${seguidas} vezes seguidas`,
         corpo:
           `O motor "${f.motor}" do Social Base não conseguiu rodar nas últimas ${seguidas} rodadas.\n\n` +
           `Erro: ${f.erro}\n\n` +
           `Ele continua tentando sozinho. Confira na tela Hoje se algo deixou de sair.`,
       });
+      // Não saiu: libera pra tentar avisar na próxima rodada.
+      if (!enviado) await admin.from("motor_saude").update({ avisado_em: s?.avisado_em ?? null }).eq("motor", f.motor);
     }
 
-    // Voltou a funcionar: zera a contagem (só grava quando havia falha).
+    // Voltou a funcionar: zera a contagem, mas guarda quando avisou (motor que
+    // vai e volta não pode mandar e-mail toda hora).
     const falhou = new Set(falhas.map((f) => f.motor));
     const recuperados = Array.from(antes.values()).filter((s) => s.falhas_seguidas > 0 && !falhou.has(s.motor)).map((s) => s.motor);
     if (recuperados.length > 0) {
-      await admin.from("motor_saude").update({ falhas_seguidas: 0, avisado_em: null, atualizado_em: agora }).in("motor", recuperados);
+      await admin.from("motor_saude").update({ falhas_seguidas: 0, atualizado_em: agora }).in("motor", recuperados);
     }
   } catch {
     // Ver comentário no topo.

@@ -42,8 +42,28 @@ curl -H "Authorization: Bearer sb_SUA_CHAVE" "https://SEU-DOMINIO/api/agente/dia
 Endpoint: `POST https://SEU-DOMINIO/api/mcp` (MCP via HTTP, sem estado), com o mesmo
 cabeçalho `Authorization: Bearer sb_…`.
 
-Ferramentas (todas somente leitura): `listar_contas`, `ver_dia`, `ver_erros`,
-`ver_resultados`, `ver_story_engine`, `ver_artes_story_engine`, `ver_feed_recente`, `ver_stories_datas_especiais`, `ver_clima` — espelham as rotas acima.
+### Jeito rápido (comece por aqui)
+
+- `panorama`: visão geral em **uma** chamada (contas com id, hoje, próximo a sair, erros, dias fechados, Feed e Datas especiais a caminho, artes novas, motores com falha).
+- `ver_conta`: tudo de uma conta, com os ids para editar. `ver_agenda`: até 14 dias de uma vez.
+- `conta_id` (e `conta_ids`) aceita **id, nome ou @**. Nome que serve para mais de uma conta é recusado com a lista.
+- Mídia: mande `midia: {"link": "https://…"}`; o servidor baixa e guarda. Vale em toda ferramenta com `midia`/`midias`.
+- `executar_em_lote` `{acoes: [{ferramenta, argumentos}], parar_no_erro?}`: até 30 por chamada. Consultas seguidas rodam juntas; ações rodam na ordem.
+- `data_hora` sem fuso (`2026-12-24T18:00`) é horário de Brasília. `editar_post_feed` aceita só o que muda.
+
+**Leitura:** `panorama`, `ver_conta`, `ver_agenda`, `ver_dia`, `ver_erros`, `ver_posts_feed`, `ver_semana_fixa`,
+`ver_dias_fechados`, `ver_story_engine`, `ver_artes_story_engine`, `ver_stories_datas_especiais`, `ver_clima`,
+`listar_contas`, `ver_acoes_do_agente`.
+
+**Insights:** `ver_desempenho` (curtidas e comentários dos últimos posts do Feed/Reels, seguidores, melhores posts e média por
+formato, dia da semana e período), `ver_resultados` (quanto saiu no mês) e `ver_feed_recente`. Alcance e Stories não estão incluídos.
+
+**Escrita:** Feed, Datas especiais, Semana fixa, Story Engine, Story Weather, dias fechados, Google Drive
+(`configurar_drive`, `ler_drive_agora`), duplicadas (`limpar_artes_duplicadas`), pausar/retomar, reconectar e relatório.
+
+**Sem MCP:** `POST /api/agente/ferramentas/{nome}` com os argumentos em JSON executa qualquer ferramenta, com as mesmas regras.
+
+Se a conferência da chave falhar por instabilidade nossa, a resposta é `503` (tente de novo), não `401`.
 
 ## Controle total (escrita)
 

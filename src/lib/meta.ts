@@ -125,6 +125,33 @@ export async function listarMidiasRecentesInstagram(igUserId: string, pageAccess
   }[];
 }
 
+// Desempenho do FEED (só leitura): curtidas e comentários dos últimos posts e
+// número de seguidores. Usa os mesmos acessos que a conta já deu ao app.
+export async function lerDesempenhoInstagram(igUserId: string, pageAccessToken: string, limite: number) {
+  const [perfil, midias] = await Promise.all([
+    graphFetch(`/${igUserId}`, { fields: "followers_count,media_count", access_token: pageAccessToken }),
+    graphFetch(`/${igUserId}/media`, {
+      fields: "id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count",
+      limit: String(limite),
+      access_token: pageAccessToken,
+    }),
+  ]);
+  return {
+    seguidores: (perfil.followers_count ?? null) as number | null,
+    totalDePosts: (perfil.media_count ?? null) as number | null,
+    posts: (midias.data ?? []) as {
+      id: string;
+      caption?: string;
+      media_type?: string;
+      media_product_type?: string;
+      permalink?: string;
+      timestamp?: string;
+      like_count?: number;
+      comments_count?: number;
+    }[],
+  };
+}
+
 // ---------- Publicação de Stories ----------
 
 interface CriarContainerParams {

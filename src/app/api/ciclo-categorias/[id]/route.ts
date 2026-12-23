@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { lerPeriodo } from "@/lib/periodo";
+import { lerPeriodo, valeNoDia, type Periodo } from "@/lib/periodo";
 import { removerDoBackup } from "@/lib/backupCiclo";
 
 function normalizarDiasSemana(valor: unknown): number[] | null {
@@ -54,7 +54,20 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (error) {
     return NextResponse.json({ erro: error.message }, { status: 500 });
   }
+  if (Object.keys(periodo.patch).length > 0) await cancelarForaDoPeriodo(admin, params.id, data as Periodo);
   return NextResponse.json({ categoria: data });
+}
+
+// O robô prepara os Stories do dia com antecedência. Se o período mudou e o dia
+// ficou de fora, tira da fila o que ainda não começou e devolve a arte pro
+// rodízio. Voltando o período, a próxima geração (30 min) prepara de novo.
+async function cancelarForaDoPeriodo(admin: ReturnType<typeof createAdminClient>, categoriaId: string, periodo: Periodo) {
+  const { data } = await admin.from("story_ciclo_posts").select("id, dia, item_id").eq("category_id", categoriaId).eq("status", "pending");
+  for (const p of (data ?? []) as { id: string; dia: string; item_id: string | null }[]) {
+    if (valeNoDia(periodo, p.dia)) continue;
+    const { data: tirado } = await admin.from("story_ciclo_posts").delete().eq("id", p.id).eq("status", "pending").select("id");
+    if (tirado && tirado.length > 0 && p.item_id) await admin.from("story_ciclo_item").update({ usado_em: null }).eq("id", p.item_id);
+  }
 }
 
 // Apaga a categoria inteira — horários e itens do balde saem junto (cascade

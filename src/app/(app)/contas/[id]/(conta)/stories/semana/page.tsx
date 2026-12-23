@@ -51,10 +51,13 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
   // sem tipos gerados do banco, o supabase-js infere embed como array
   // mesmo sendo N:1, o que já deu erro de build antes (ver
   // /api/cron/gerar-stories-ciclo).
+  const proximaData = (diaSemana: number) =>
+    new Date(Date.parse(`${dataISO}T12:00:00Z`) + ((diaSemana - diaSemanaIso + 7) % 7) * 86_400_000).toISOString().slice(0, 10);
   const categoriasPorId = new Map<string, { nome: string; dias_semana: number[] }>(
-    ((storyEngineCategorias ?? []) as ({ id: string; nome: string; dias_semana: number[] } & Periodo)[]).filter((c) => valeNoDia(c, dataISO)).map((c) => [
+    ((storyEngineCategorias ?? []) as ({ id: string; nome: string; dias_semana: number[] } & Periodo)[]).map((c) => [
       c.id,
-      { nome: c.nome, dias_semana: c.dias_semana },
+      // Período: vale a próxima data de cada dia da semana (hoje até +6 dias).
+      { nome: c.nome, dias_semana: c.dias_semana.filter((d) => valeNoDia(c, proximaData(d))) },
     ])
   );
 

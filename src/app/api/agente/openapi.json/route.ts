@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { FERRAMENTAS_ESCRITA } from "@/lib/agente/escrita";
+import { listarFerramentas } from "@/lib/agente/executar";
 
 export const dynamic = "force-dynamic";
 
@@ -11,18 +11,26 @@ const resposta = (descricao: string) => ({ "200": { description: descricao, cont
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
+  const ferramentas = listarFerramentas("total");
   return NextResponse.json({
     openapi: "3.0.3",
     info: {
       title: "Social Base — API para agentes",
-      version: "1.0.0",
+      version: "2.0.0",
       description: "Social Base para agentes. Chave \"leitura\": consultas em /api/agente. Chave \"controle total\": também as rotas do app (/api/…, mesmas validações) — veja x-ferramentas-escrita e docs/API-AGENTES.md. Autenticação: Authorization: Bearer sb_… (criada em Mais > Acesso para agentes). Horários em Brasília. Servidor MCP em POST /api/mcp (leitura e, com chave total, escrita).",
     },
     servers: [{ url: `${url.origin}/api/agente` }],
     security: [{ chave: [] }],
     components: { securitySchemes: { chave: { type: "http", scheme: "bearer", description: "Chave sb_…" } } },
-    "x-ferramentas-escrita": FERRAMENTAS_ESCRITA.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+    "x-ferramentas-escrita": ferramentas.filter((f) => !f.annotations.readOnlyHint).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
     paths: {
+      // Toda ferramenta do MCP também funciona por HTTP: POST /ferramentas/{nome}.
+      ...Object.fromEntries(
+        ferramentas.map((f) => [
+          `/ferramentas/${f.name}`,
+          { post: { summary: f.description, operationId: f.name, requestBody: { required: false, content: { "application/json": { schema: f.inputSchema } } }, responses: resposta("Resultado da ferramenta. Erro: {erro}.") } },
+        ])
+      ),
       "/upload-url": {
         post: {
           summary: "Guarda uma foto/vídeo de um link https público (chave de controle total)",

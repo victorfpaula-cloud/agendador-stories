@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { copiarParaBackup } from "@/lib/backupCiclo";
 import { ajustarParaStory } from "@/lib/storyProporcao";
 import type { MediaType } from "@/types/database";
 
@@ -93,10 +92,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (error) {
     return NextResponse.json({ erro: error.message }, { status: 500 });
   }
-  // Cópia de segurança imediata de cada arquivo novo (best-effort).
-  for (const it of itens) {
-    if (it.path) await copiarParaBackup(admin, it.path).catch(() => false);
-  }
+  // A cópia de segurança dos arquivos novos é feita pela rodada de 30 em 30 min
+  // (ver backupCiclo.ts), pra não deixar o envio lento.
 
   return NextResponse.json({ itens: data ?? [] });
 }

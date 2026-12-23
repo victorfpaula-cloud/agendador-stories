@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { fetchDoServidor } from "@/lib/supabase/fetchServidor";
 
 // Achado em 30/09/2026: antes, a lista abaixo era conferida com startsWith, e
 // como toda rota começa com "/", o app inteiro ficava público (inclusive
@@ -90,8 +91,9 @@ async function tratarChaveDeAgente(req: NextRequest, pathname: string) {
   const cab = { apikey: servico, Authorization: `Bearer ${servico}` };
   let linha: { id: string; nome: string; escopo: string } | undefined;
   try {
-    const r = await fetch(`${url}/rest/v1/agent_api_keys?select=id,nome,escopo&key_hash=eq.${await sha256Hex(chave)}&revogada_em=is.null&limit=1`, { headers: cab, cache: "no-store" });
-    if (r.ok) linha = ((await r.json()) as { id: string; nome: string; escopo: string }[])[0];
+    const r = await fetchDoServidor(`${url}/rest/v1/agent_api_keys?select=id,nome,escopo&key_hash=eq.${await sha256Hex(chave)}&revogada_em=is.null&limit=1`, { headers: cab, cache: "no-store" });
+    if (!r.ok) return negar("Não consegui conferir a chave agora. Tente de novo.", 503);
+    linha = ((await r.json()) as { id: string; nome: string; escopo: string }[])[0];
   } catch {
     return negar("Não consegui conferir a chave agora.", 503);
   }
@@ -105,7 +107,7 @@ async function tratarChaveDeAgente(req: NextRequest, pathname: string) {
 
   if (metodo !== "GET" && metodo !== "HEAD") {
     try {
-      await fetch(`${url}/rest/v1/agent_api_log`, {
+      await fetchDoServidor(`${url}/rest/v1/agent_api_log`, {
         method: "POST",
         headers: { ...cab, "Content-Type": "application/json", Prefer: "return=minimal" },
         body: JSON.stringify({ key_id: linha.id, chave_nome: linha.nome, metodo, caminho: pathname }),

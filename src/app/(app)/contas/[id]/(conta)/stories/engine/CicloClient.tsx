@@ -566,6 +566,7 @@ function CategoriaCard({
               onClick={() => {
                 setValidaDe(categoria.valida_de ?? "");
                 setValidaAte(categoria.valida_ate ?? "");
+                setErro(null);
                 setPeriodoAberto(true);
               }}
               className="font-medium text-brand-600 hover:text-brand-700"
@@ -574,7 +575,7 @@ function CategoriaCard({
             </button>
           </p>
         ) : (
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div data-periodo className="rounded-lg border border-slate-200 bg-slate-50 p-3">
             <div className="grid grid-cols-2 gap-2">
               <label className="block min-w-0">
                 <span className="mb-1 block text-xs text-slate-500">Começa em</span>
@@ -592,10 +593,15 @@ function CategoriaCard({
                   Tirar período
                 </button>
               )}
-              <button type="button" onClick={() => setPeriodoAberto(false)} disabled={salvandoPeriodo} className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
+              <button type="button" onClick={() => { setErro(null); setPeriodoAberto(false); }} disabled={salvandoPeriodo} className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
                 Cancelar
               </button>
-              <button type="button" onClick={() => salvarPeriodo(validaDe, validaAte)} disabled={salvandoPeriodo} className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
+              <button type="button" onClick={(e) => {
+                // Data pela metade chega como vazia: sem isto, apagaria o limite.
+                const campos = e.currentTarget.closest("[data-periodo]")?.querySelectorAll<HTMLInputElement>('input[type="date"]');
+                if (Array.from(campos ?? []).some((c) => c.validity.badInput)) return setErro("Data incompleta. Preencha dia, mês e ano, ou deixe em branco.");
+                salvarPeriodo(validaDe, validaAte);
+              }} disabled={salvandoPeriodo} className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
                 {salvandoPeriodo ? "Salvando…" : "Salvar"}
               </button>
             </div>

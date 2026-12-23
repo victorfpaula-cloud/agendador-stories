@@ -52,3 +52,40 @@ export async function recuperarStoriesTravados(
     // Rede de segurança: nunca atrapalha a rodada normal.
   }
 }
+
+// Mesma ideia pra Semana fixa (publish_log). Espera 20 min, mais que a
+// tolerância de 15 min do horário: ao virar "erro", ele já não é mais devido e
+// não tem como ser publicado de novo.
+const SEMANA_PRESA_MS = 20 * 60_000;
+
+export async function recuperarSemanaTravada(admin: ReturnType<typeof createAdminClient>): Promise<void> {
+  try {
+    const { data } = await admin
+      .from("publish_log")
+      .select("id, scheduled_for, updated_at, accounts(name), schedule_slots(time_of_day, media_url)")
+      .eq("status", "publishing")
+      .lt("updated_at", new Date(Date.now() - SEMANA_PRESA_MS).toISOString())
+      .gte("updated_at", new Date(Date.now() - 2 * AVISAR_ATE_MS).toISOString())
+      .limit(50);
+    for (const l of (data ?? []) as any[]) {
+      const { data: fechado } = await admin
+        .from("publish_log")
+        .update({ status: "error", error_message: MENSAGEM_TRAVADO })
+        .eq("id", l.id)
+        .eq("status", "publishing")
+        .select("id");
+      if (!fechado || fechado.length === 0 || Date.now() - new Date(l.updated_at).getTime() > AVISAR_ATE_MS) continue;
+      const nome = l.accounts?.name ?? "—";
+      await enviarEmail({
+        assunto: `Story travado — confira no Instagram — ${nome}`,
+        corpo:
+          `O Story da semana fixa da conta "${nome}" (${l.scheduled_for}, ${String(l.schedule_slots?.time_of_day ?? "").slice(0, 5)}) ficou preso no meio da publicação.\n\n` +
+          `Ele NÃO foi publicado de novo automaticamente (podia já estar no ar). ` +
+          `Confira no Instagram e, se não saiu, publique manualmente.` +
+          (l.schedule_slots?.media_url ? `\n\nArte: ${l.schedule_slots.media_url}` : ""),
+      });
+    }
+  } catch {
+    // Rede de segurança: nunca atrapalha a rodada normal.
+  }
+}

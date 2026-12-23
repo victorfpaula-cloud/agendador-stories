@@ -45,6 +45,7 @@ export async function enviarEmail({
         ...(anexos && anexos.length > 0 ? { attachments: anexos.map((a) => ({ filename: a.nome, content: a.conteudo })) } : {}),
       }),
       cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
     });
     return res.ok;
   } catch {

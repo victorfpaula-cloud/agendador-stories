@@ -527,7 +527,7 @@ class Engine {
           db.publish_log.push(this.buildRow('publish_log', { slot_id: slot, account_id: acc, scheduled_for: dia, status: 'publishing', tentativas: 1, updated_at: now() }));
           return [{ reivindicado: true, tentativas: 1 }];
         }
-        if (ex.status === 'error' || (ex.status === 'publishing' && Date.now() - Date.parse(ex.updated_at) > 600000)) {
+        if (ex.status === 'error') {
           ex.status = 'publishing'; ex.updated_at = isoTs(Date.now()); ex.tentativas += 1;
           return [{ reivindicado: true, tentativas: ex.tentativas }];
         }

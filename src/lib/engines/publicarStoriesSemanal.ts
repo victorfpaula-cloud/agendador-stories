@@ -3,6 +3,8 @@ import { agoraEmSaoPaulo, paraMinutos } from "@/lib/days";
 import { publicarStory, MetaApiError } from "@/lib/meta";
 import { crossPostStoryFacebook } from "@/lib/crossPostStoryFacebook";
 import { enviarEmail } from "@/lib/email";
+import { PARAR_STORIES_MS } from "@/lib/engines/orcamento";
+import { recuperarSemanaTravada } from "@/lib/engines/travados";
 import { exigirDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
 import type { Account, ScheduleSlot } from "@/types/database";
 
@@ -24,6 +26,9 @@ const TOLERANCIA_MINUTOS = 15;
 const LIMITE_TENTATIVAS = 3;
 
 export async function executarPublicarStoriesSemanal(admin: ReturnType<typeof createAdminClient>) {
+  const inicio = Date.now();
+  await recuperarSemanaTravada(admin);
+
   let diaSemanaIso: number, horaMinuto: string, dataISO: string;
   try {
     ({ diaSemanaIso, horaMinuto, dataISO } = agoraEmSaoPaulo());
@@ -61,7 +66,10 @@ export async function executarPublicarStoriesSemanal(admin: ReturnType<typeof cr
 
   const resultados: Array<{ slotId: string; conta: string; status: string; detalhe?: string }> = [];
 
+  let erroDeFila: string | null = null;
+
   for (const slot of devidos) {
+    if (Date.now() - inicio > PARAR_STORIES_MS) break; // ver orcamento.ts
     const conta = slot.accounts;
 
     // Reivindica esse horário antes de publicar (função no banco, ver
@@ -80,6 +88,7 @@ export async function executarPublicarStoriesSemanal(admin: ReturnType<typeof cr
       })
       .single<{ reivindicado: boolean; tentativas: number }>();
 
+    if (erroReivindicar) erroDeFila = erroReivindicar.message;
     if (erroReivindicar || !reivindicacao?.reivindicado) continue;
 
     const tentativas = reivindicacao.tentativas;
@@ -141,5 +150,6 @@ export async function executarPublicarStoriesSemanal(admin: ReturnType<typeof cr
     publicados: resultados.filter((r) => r.status === "success").length,
     falhas: resultados.filter((r) => r.status === "error").length,
     detalhes: resultados,
+    ...(erroDeFila ? { erro: `Não consegui iniciar publicações: ${erroDeFila}` } : {}),
   };
 }

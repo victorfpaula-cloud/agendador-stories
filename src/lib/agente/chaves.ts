@@ -29,7 +29,9 @@ export async function validarChave(req: Request): Promise<ChaveValida> {
 
   const admin = createAdminClient();
   const { data, error } = await admin.from("agent_api_keys").select("id, nome, escopo, ultimo_uso").eq("key_hash", hashChave(chave)).is("revogada_em", null).maybeSingle();
-  if (error || !data) return negado();
+  // Falha nossa não é chave inválida: o agente deve tentar de novo.
+  if (error) return { ok: false, resposta: NextResponse.json({ erro: "Não consegui conferir a chave agora. Tente de novo." }, { status: 503 }) };
+  if (!data) return negado();
 
   // Marca o último uso no máximo uma vez por minuto (sem travar a resposta).
   const ultimo = data.ultimo_uso ? new Date(data.ultimo_uso).getTime() : 0;

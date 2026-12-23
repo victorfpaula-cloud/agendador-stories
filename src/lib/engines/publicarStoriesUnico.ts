@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarStory, MetaApiError } from "@/lib/meta";
 import { crossPostStoryFacebook } from "@/lib/crossPostStoryFacebook";
 import { enviarEmail } from "@/lib/email";
+import { PARAR_STORIES_MS } from "@/lib/engines/orcamento";
 import { recuperarStoriesTravados } from "@/lib/engines/travados";
 import { MENSAGEM_DIA_FECHADO, exigirDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
 
@@ -26,6 +27,7 @@ type Linha = {
 };
 
 export async function executarPublicarStoriesUnico(admin: ReturnType<typeof createAdminClient>) {
+  const inicio = Date.now();
   await recuperarStoriesTravados(admin, "story_unico_posts", "Datas especiais");
 
   const { data: devidos, error } = await admin
@@ -55,7 +57,10 @@ export async function executarPublicarStoriesUnico(admin: ReturnType<typeof crea
     }
   }
 
+  let erroDeFila: string | null = null;
+
   for (const item of lista) {
+    if (Date.now() - inicio > PARAR_STORIES_MS) break; // ver orcamento.ts
     // Story marcado para sair mesmo com o dia fechado (ex.: aviso "estamos fechados").
     if (!(item as { ignora_dia_fechado?: boolean }).ignora_dia_fechado && fechados.has(chaveDiaFechado(item.account_id, item.dia))) {
       await admin.from("story_unico_posts").update({ status: "error", error_message: MENSAGEM_DIA_FECHADO }).eq("id", item.id).eq("status", "pending");
@@ -64,12 +69,13 @@ export async function executarPublicarStoriesUnico(admin: ReturnType<typeof crea
       continue;
     }
 
-    const { data: reivindicado } = await admin
+    const { data: reivindicado, error: erroReivindicar } = await admin
       .from("story_unico_posts")
       .update({ status: "publishing", reivindicado_em: new Date().toISOString() })
       .eq("id", item.id)
       .eq("status", "pending")
       .select("id");
+    if (erroReivindicar) erroDeFila = erroReivindicar.message;
     if (!reivindicado || reivindicado.length === 0) continue;
 
     const conta = item.accounts;
@@ -124,5 +130,5 @@ export async function executarPublicarStoriesUnico(admin: ReturnType<typeof crea
     }
   }
 
-  return { candidatos: lista.length, detalhes: resultados };
+  return { candidatos: lista.length, detalhes: resultados, ...(erroDeFila ? { erro: `Não consegui iniciar publicações: ${erroDeFila}` } : {}) };
 }

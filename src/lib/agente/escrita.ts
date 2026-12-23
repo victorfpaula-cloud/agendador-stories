@@ -9,6 +9,7 @@ export type FerramentaEscrita = {
   name: string;
   description: string;
   inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties: false };
+  leitura?: boolean; // não altera nada (só marca a ferramenta como consulta)
   montar: (a: Args) => { metodo: Metodo; caminho: string; corpo?: unknown };
 };
 
@@ -21,33 +22,37 @@ const id = (v: unknown) => {
 
 const MIDIA = {
   type: "object",
-  description: "Arquivo já guardado (use enviar_midia_por_url ou preparar_upload).",
-  properties: { url: { type: "string" }, path: { type: "string" }, tipo: { type: "string", enum: ["IMAGE", "VIDEO"] } },
-  required: ["url", "path", "tipo"],
+  description: "Mande só link (https público de uma foto ou vídeo) e o servidor baixa e guarda sozinho. Ou, para arquivo já guardado, url + path + tipo.",
+  properties: { link: { type: "string", description: "Link https público do arquivo (jeito mais rápido)." }, url: { type: "string" }, path: { type: "string" }, tipo: { type: "string", enum: ["IMAGE", "VIDEO"] } },
   additionalProperties: false,
 };
 const mid = (m: unknown) => {
   const o = (m ?? {}) as Args;
   return { url: str(o.url), path: str(o.path), mediaType: str(o.tipo) };
 };
+// Data e hora sem fuso ("2026-12-24T18:00") são horário de Brasília.
+export const dataHoraSP = (v: unknown) => {
+  const t = str(v).replace(" ", "T");
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(t) ? `${t.length === 16 ? `${t}:00` : t}-03:00` : t;
+};
 const midias = (l: unknown) => (Array.isArray(l) ? l.map(mid) : []);
 const COLAB = { type: "array", items: { type: "string" }, description: "Até 3 @ de colaboradores (collab), opcional." };
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object" as const, properties, required, additionalProperties: false as const });
-const CONTA = { type: "string", description: "Id da conta (listar_contas)." };
+const CONTA = { type: "string", description: "Id, nome ou @ da conta (ex.: \"Stop Bike\")." };
 
 export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
   {
     name: "criar_post_feed",
-    description: "Cria um post no Feed (foto, Reels ou carrossel de até 10 arquivos) em uma ou mais contas. Agende com data_hora (ISO, futuro, ex.: 2026-12-20T18:00:00-03:00) ou use publicar_agora=true (sai no próximo ciclo de 5 min).",
-    inputSchema: obj({ conta_ids: { type: "array", items: { type: "string" } }, legenda: { type: "string" }, data_hora: { type: "string" }, publicar_agora: { type: "boolean" }, midias: { type: "array", items: MIDIA }, colaboradores: COLAB }, ["conta_ids", "midias"]),
-    montar: (a) => ({ metodo: "POST", caminho: "/api/feed-posts", corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: str(a.data_hora), publicarAgora: a.publicar_agora === true, media: midias(a.midias), colaboradores: a.colaboradores } }),
+    description: "Cria um post no Feed (foto, Reels ou carrossel de até 10 arquivos) em uma ou mais contas. Agende com data_hora (futuro, horário de Brasília, ex.: 2026-12-20T18:00) ou use publicar_agora=true (sai no próximo ciclo de 5 min).",
+    inputSchema: obj({ conta_ids: { type: "array", items: { type: "string" }, description: "Ids, nomes ou @ das contas." }, legenda: { type: "string" }, data_hora: { type: "string" }, publicar_agora: { type: "boolean" }, midias: { type: "array", items: MIDIA }, colaboradores: COLAB }, ["conta_ids", "midias"]),
+    montar: (a) => ({ metodo: "POST", caminho: "/api/feed-posts", corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: dataHoraSP(a.data_hora), publicarAgora: a.publicar_agora === true, media: midias(a.midias), colaboradores: a.colaboradores } }),
   },
   {
     name: "editar_post_feed",
-    description: "Edita um post do Feed que ainda não começou a publicar (contas, legenda, horário). Reenvie todos os campos.",
-    inputSchema: obj({ post_id: { type: "string" }, conta_ids: { type: "array", items: { type: "string" } }, legenda: { type: "string" }, data_hora: { type: "string" }, colaboradores: COLAB }, ["post_id", "conta_ids", "data_hora"]),
-    montar: (a) => ({ metodo: "PATCH", caminho: `/api/feed-posts/${id(a.post_id)}`, corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: str(a.data_hora), colaboradores: a.colaboradores } }),
+    description: "Edita um post do Feed que ainda não começou a publicar (contas, legenda, horário, colaboradores). Envie só o que muda; o resto fica como está. Não troca a mídia.",
+    inputSchema: obj({ post_id: { type: "string" }, conta_ids: { type: "array", items: { type: "string" }, description: "Ids, nomes ou @ das contas." }, legenda: { type: "string" }, data_hora: { type: "string" }, colaboradores: COLAB }, ["post_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/feed-posts/${id(a.post_id)}`, corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: dataHoraSP(a.data_hora), colaboradores: a.colaboradores } }),
   },
   {
     name: "apagar_post_feed",
@@ -82,7 +87,7 @@ export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
   {
     name: "configurar_story_weather",
     description: "Liga/desliga e configura o Story Weather de uma conta. Envie só os campos que quer mudar. Para trocar a cidade, envie cidade, latitude e longitude juntos.",
-    inputSchema: obj({ conta_id: CONTA, ativo: { type: "boolean" }, cidade: { type: "string" }, latitude: { type: "number" }, longitude: { type: "number" }, chuva_ativa: { type: "boolean" }, calor_ativo: { type: "boolean" }, calor_graus: { type: "integer" }, frio_ativo: { type: "boolean" }, frio_graus: { type: "integer" } }, ["conta_id"]),
+    inputSchema: obj({ conta_id: CONTA, ativo: { type: "boolean" }, cidade: { type: "string" }, latitude: { type: "number" }, longitude: { type: "number" }, chuva_ativa: { type: "boolean" }, calor_ativo: { type: "boolean" }, calor_graus: { type: "integer" }, frio_ativo: { type: "boolean" }, frio_graus: { type: "integer" }, janela_inicio: { type: "string", description: "HH:MM" }, janela_fim: { type: "string", description: "HH:MM" }, max_chuva_por_dia: { type: "integer", description: "1 a 3" } }, ["conta_id"]),
     montar: (a) => { const { conta_id, ...resto } = a; return { metodo: "PUT", caminho: `/api/accounts/${id(conta_id)}/story-weather`, corpo: resto }; },
   },
   {
@@ -198,5 +203,37 @@ export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
     description: "Gera um link para você enviar (PUT/uploadToSignedUrl) um arquivo direto ao Storage. Prefira enviar_midia_por_url quando o arquivo está num link público.",
     inputSchema: obj({ bucket: { type: "string", enum: ["feed-media", "story-media"] }, pasta: { type: "string" }, nome_arquivo: { type: "string" } }, ["bucket", "pasta", "nome_arquivo"]),
     montar: (a) => ({ metodo: "POST", caminho: "/api/uploads/signed-url", corpo: { bucket: a.bucket, pasta: str(a.pasta), fileName: str(a.nome_arquivo) } }),
+  },
+  {
+    name: "limpar_artes_duplicadas",
+    description: "Procura artes repetidas em uma categoria do Story Engine. Sem confirmar=true só conta quantas são; com confirmar=true mantém a melhor de cada grupo e apaga as outras.",
+    inputSchema: obj({ categoria_id: { type: "string" }, confirmar: { type: "boolean" } }, ["categoria_id"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/ciclo-categorias/${id(a.categoria_id)}/duplicadas`, corpo: { confirmar: a.confirmar === true } }),
+  },
+  {
+    name: "configurar_drive",
+    description: "Configura a pasta do Google Drive de onde a conta puxa posts do Feed e o horário (HH:MM) em que eles saem. Pasta vazia desliga.",
+    inputSchema: obj({ conta_id: CONTA, pasta_drive_id: { type: "string" }, horario_publicacao: { type: "string", description: "HH:MM" } }, ["conta_id", "pasta_drive_id", "horario_publicacao"]),
+    montar: (a) => ({ metodo: "PUT", caminho: `/api/accounts/${id(a.conta_id)}/drive-config`, corpo: { pastaDriveId: str(a.pasta_drive_id), horarioPublicacao: str(a.horario_publicacao) } }),
+  },
+  {
+    name: "ler_drive_agora",
+    description: "Lê agora a pasta do Google Drive da conta e cria o post do dia, se houver. Seguro repetir: não cria dois posts no mesmo dia.",
+    inputSchema: obj({ conta_id: CONTA }, ["conta_id"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/drive-config/tentar-de-novo` }),
+  },
+  {
+    name: "testar_story_weather",
+    leitura: true,
+    description: "Lê a previsão do tempo agora e mostra o que o Story Weather decidiria. Não publica nada.",
+    inputSchema: obj({ conta_id: CONTA }, ["conta_id"]),
+    montar: (a) => ({ metodo: "GET", caminho: `/api/accounts/${id(a.conta_id)}/story-weather/teste` }),
+  },
+  {
+    name: "buscar_cidade",
+    leitura: true,
+    description: "Busca uma cidade do Brasil e devolve nome, latitude e longitude para configurar_story_weather.",
+    inputSchema: obj({ nome: { type: "string" } }, ["nome"]),
+    montar: (a) => ({ metodo: "GET", caminho: `/api/geocode?q=${encodeURIComponent(str(a.nome))}` }),
   },
 ];

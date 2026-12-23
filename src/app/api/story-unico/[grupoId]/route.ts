@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { MENSAGEM_DIA_FECHADO } from "@/lib/diasFechados";
 
 // Edita os dias que ainda não saíram de um Agendamento Único: horário (HH:MM) e/ou
 // "sai mesmo com o dia fechado". O que já foi publicado não muda.
@@ -59,13 +60,15 @@ export async function DELETE(_req: NextRequest, { params }: { params: { grupoId:
   if (pendentes && pendentes.length > 0) {
     await admin.from("story_unico_posts").delete().in("id", pendentes.map((p) => p.id));
   }
-  const { count } = await admin
-    .from("story_unico_posts")
-    .select("id", { count: "exact", head: true })
-    .eq("grupo_id", params.grupoId)
-    .in("status", ["pending", "publishing"]);
+  // Dia que falhou ainda precisa da arte (o aviso manda publicar à mão).
+  const { data: restantes, error: erroRestantes } = await admin.from("story_unico_posts").select("status, error_message").eq("grupo_id", params.grupoId);
+  const emUso =
+    !!erroRestantes ||
+    ((restantes ?? []) as { status: string; error_message: string | null }[]).some(
+      (l) => l.status === "pending" || l.status === "publishing" || (l.status === "error" && l.error_message !== MENSAGEM_DIA_FECHADO)
+    );
   const path = pendentes?.[0]?.media_path;
-  if (path && (count ?? 0) === 0) {
+  if (path && !emUso) {
     await admin.storage.from("story-media").remove([path]);
     await admin.from("story_unico_posts").update({ media_url: null, media_path: null }).eq("grupo_id", params.grupoId);
   }

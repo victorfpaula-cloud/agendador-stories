@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarPostFeed, publicarPostCarrossel, publicarCrossPostNaPagina, MetaApiError } from "@/lib/meta";
 import { enviarEmail } from "@/lib/email";
+import { PARAR_FEED_MS } from "@/lib/engines/orcamento";
 import { MENSAGEM_DIA_FECHADO, exigirDiasFechados, chaveDiaFechado, dataEmSaoPaulo } from "@/lib/diasFechados";
 import type { Account, FeedPostAccount, FeedPostMedia } from "@/types/database";
 
@@ -57,18 +58,22 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
     ((devidos ?? []) as any[]).map((p) => dataEmSaoPaulo(p.scheduled_at))
   );
 
+  let erroDeFila: string | null = null;
+
   for (const post of (devidos ?? []) as any[]) {
+    if (Date.now() - inicioExecucao > PARAR_FEED_MS) break; // ver orcamento.ts
     // Reivindica o post antes de publicar (update condicional em status='pending'):
     // se dois ciclos do cron se sobrepuserem por qualquer motivo, só um consegue
     // "ganhar" o post — o outro vê 0 linhas afetadas e pula. Mesmo cuidado que já
     // existe no motor de Stories contra publicação duplicada.
-    const { data: reivindicado } = await admin
+    const { data: reivindicado, error: erroReivindicar } = await admin
       .from("feed_posts")
       .update({ status: "publishing" })
       .eq("id", post.id)
       .eq("status", "pending")
       .select("id");
 
+    if (erroReivindicar) erroDeFila = erroReivindicar.message;
     if (!reivindicado || reivindicado.length === 0) continue;
 
     // Sempre em ordem de position — pro carrossel isso é a ordem dos itens;
@@ -352,6 +357,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
     falhas: resultados.filter((r) => r.status === "error").length,
     detalhes: resultados,
     podados,
+    ...(erroDeFila ? { erro: `Não consegui iniciar publicações: ${erroDeFila}` } : {}),
   };
 }
 
