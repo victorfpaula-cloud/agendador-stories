@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agoraEmSaoPaulo } from "@/lib/days";
 import type { PublishLog, ScheduleSlot } from "@/types/database";
+import { valeNoDia, type Periodo } from "@/lib/periodo";
 import WeekEditor from "./WeekEditor";
 
 // Semana fixa: você escolhe a foto ou o vídeo de cada dia e horário; repete toda semana.
@@ -21,7 +22,7 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
       // Só os logs de hoje: é o único dia em que "aguardando/publicado/erro" faz sentido.
       admin.from("publish_log").select("*").eq("account_id", params.id).eq("scheduled_for", dataISO).order("created_at", { ascending: true }),
       admin.from("story_ciclo_horario").select("id, horario, category_id").eq("is_active", true),
-      admin.from("story_ciclo_categoria").select("id, nome, dias_semana").eq("account_id", params.id).eq("ativa", true),
+      admin.from("story_ciclo_categoria").select("id, nome, dias_semana, valida_de, valida_ate").eq("account_id", params.id).eq("ativa", true),
       admin.from("story_ciclo_posts").select("horario_id, status").eq("account_id", params.id).eq("dia", dataISO),
     ]);
 
@@ -51,7 +52,7 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
   // mesmo sendo N:1, o que já deu erro de build antes (ver
   // /api/cron/gerar-stories-ciclo).
   const categoriasPorId = new Map<string, { nome: string; dias_semana: number[] }>(
-    ((storyEngineCategorias ?? []) as { id: string; nome: string; dias_semana: number[] }[]).map((c) => [
+    ((storyEngineCategorias ?? []) as ({ id: string; nome: string; dias_semana: number[] } & Periodo)[]).filter((c) => valeNoDia(c, dataISO)).map((c) => [
       c.id,
       { nome: c.nome, dias_semana: c.dias_semana },
     ])

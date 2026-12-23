@@ -57,7 +57,7 @@ export default async function MaisPage() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-semibold text-ink">Acesso para agentes</span>
-              <span className="block text-xs text-slate-500">Chaves para o Muse e outras IAs consultarem o app (só leitura).</span>
+              <span className="block text-xs text-slate-500">Chaves para o Muse e outras IAs consultarem ou operarem o app.</span>
             </span>
           </Link>
         </Secao>

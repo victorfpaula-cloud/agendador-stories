@@ -38,6 +38,21 @@ async function chamarApi(input: string, init?: RequestInit) {
   return json;
 }
 
+const dataBR = (d: string) => d.split("-").reverse().join("/");
+
+function hojeSP(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+// O que o período significa hoje, em uma frase (vazio = sem período).
+function textoDoPeriodo(c: StoryCicloCategoria): string {
+  const hoje = hojeSP();
+  if (c.valida_ate && hoje > c.valida_ate) return `Encerrada em ${dataBR(c.valida_ate)}: não publica mais.`;
+  if (c.valida_de && hoje < c.valida_de) return `Começa em ${dataBR(c.valida_de)}${c.valida_ate ? ` e vai até ${dataBR(c.valida_ate)}` : ""}.`;
+  if (c.valida_ate) return `Publica até ${dataBR(c.valida_ate)} e para sozinha.`;
+  return "";
+}
+
 function formatarHora(horario: string): string {
   return horario.slice(0, 5);
 }
@@ -194,6 +209,11 @@ function CategoriaCard({
   const [erro, setErro] = useState<string | null>(null);
   const [apagando, setApagando] = useState(false);
 
+  const [periodoAberto, setPeriodoAberto] = useState(false);
+  const [validaDe, setValidaDe] = useState(categoria.valida_de ?? "");
+  const [validaAte, setValidaAte] = useState(categoria.valida_ate ?? "");
+  const [salvandoPeriodo, setSalvandoPeriodo] = useState(false);
+
   const [novoHorario, setNovoHorario] = useState("");
   const [adicionandoHorario, setAdicionandoHorario] = useState(false);
 
@@ -262,6 +282,26 @@ function CategoriaCard({
       setErro(err instanceof Error ? err.message : "Erro ao salvar os dias da semana.");
     } finally {
       setSalvandoDias(false);
+    }
+  }
+
+  async function salvarPeriodo(de: string, ate: string) {
+    setSalvandoPeriodo(true);
+    setErro(null);
+    try {
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ validaDe: de || null, validaAte: ate || null }),
+      });
+      onAtualizar(json.categoria as CategoriaComHorarios);
+      setValidaDe(de);
+      setValidaAte(ate);
+      setPeriodoAberto(false);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao salvar o período.");
+    } finally {
+      setSalvandoPeriodo(false);
     }
   }
 
@@ -514,6 +554,53 @@ function CategoriaCard({
             + horário
           </button>
         </div>
+      </div>
+
+      <div className="mt-3">
+        <span className="mb-1 block text-xs font-medium text-slate-500">Período (opcional)</span>
+        {!periodoAberto ? (
+          <p className="text-xs text-slate-500">
+            {textoDoPeriodo(categoria) || "Sem data para acabar."}{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setValidaDe(categoria.valida_de ?? "");
+                setValidaAte(categoria.valida_ate ?? "");
+                setPeriodoAberto(true);
+              }}
+              className="font-medium text-brand-600 hover:text-brand-700"
+            >
+              {categoria.valida_de || categoria.valida_ate ? "Alterar" : "Definir"}
+            </button>
+          </p>
+        ) : (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs text-slate-500">Começa em</span>
+                <input type="date" value={validaDe} onChange={(e) => setValidaDe(e.target.value)} disabled={salvandoPeriodo} className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" />
+              </label>
+              <label className="block min-w-0">
+                <span className="mb-1 block text-xs text-slate-500">Último dia</span>
+                <input type="date" value={validaAte} min={validaDe || undefined} onChange={(e) => setValidaAte(e.target.value)} disabled={salvandoPeriodo} className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" />
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Fora do período a categoria não publica. As artes e os horários continuam guardados.</p>
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              {(categoria.valida_de || categoria.valida_ate) && (
+                <button type="button" onClick={() => salvarPeriodo("", "")} disabled={salvandoPeriodo} className="mr-auto rounded-lg py-1.5 text-sm text-red-600">
+                  Tirar período
+                </button>
+              )}
+              <button type="button" onClick={() => setPeriodoAberto(false)} disabled={salvandoPeriodo} className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
+                Cancelar
+              </button>
+              <button type="button" onClick={() => salvarPeriodo(validaDe, validaAte)} disabled={salvandoPeriodo} className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
+                {salvandoPeriodo ? "Salvando…" : "Salvar"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {erro && <p className="mt-2 text-xs text-red-600">{erro}</p>}

@@ -3,7 +3,7 @@ import { agoraEmSaoPaulo } from "@/lib/days";
 import { publicarStory, MetaApiError } from "@/lib/meta";
 import { crossPostStoryFacebook } from "@/lib/crossPostStoryFacebook";
 import { enviarEmail } from "@/lib/email";
-import { carregarDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
+import { exigirDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
 import {
   CHUVA_MIN_HORAS_DIFERENTES,
   CHUVA_MIN_LEITURAS,
@@ -125,7 +125,7 @@ export async function executarStoryWeather(admin: Admin) {
   if (error) return { erro: error.message };
 
   const lista = ((configs ?? []) as Config[]).filter((c) => c.accounts?.is_active);
-  const fechados = await carregarDiasFechados(admin, [dataISO]);
+  const fechados = await exigirDiasFechados(admin, [dataISO]);
   const resultados: Record<string, string> = {};
 
   for (const cfg of lista) {
@@ -302,7 +302,8 @@ export async function dispararStoryWeatherManual(admin: Admin, accountId: string
   if (!conta.is_active) return { ok: false, erro: "Essa conta está pausada.", status: 409 };
 
   const { dataISO } = agoraEmSaoPaulo();
-  const fechados = await carregarDiasFechados(admin, [dataISO]);
+  const fechados = await exigirDiasFechados(admin, [dataISO]).catch(() => null);
+  if (!fechados) return { ok: false, erro: "Não consegui conferir os dias fechados. Tente de novo.", status: 500 };
   if (fechados.has(chaveDiaFechado(conta.id, dataISO))) return { ok: false, erro: "Hoje está marcado como dia fechado nessa conta.", status: 409 };
 
   // Anti-repetição: olha os últimos registros (qualquer tipo, qualquer dia).

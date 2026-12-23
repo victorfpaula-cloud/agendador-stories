@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { valeNoDia, type Periodo } from "@/lib/periodo";
 
 // Resumo do Story Engine pra hoje, por conta — usado tanto na primeira
 // carga de /contas quanto no recheck automático (resumo-do-dia). "Agendados"
@@ -17,12 +18,13 @@ export async function buscarStoryEngineHoje(
 ): Promise<Record<string, { agendados: number; postados: number }>> {
   const [{ data: horarios }, { data: categorias }, { data: postsHoje }] = await Promise.all([
     admin.from("story_ciclo_horario").select("id, category_id").eq("is_active", true),
-    admin.from("story_ciclo_categoria").select("id, account_id, dias_semana").eq("ativa", true),
+    admin.from("story_ciclo_categoria").select("id, account_id, dias_semana, valida_de, valida_ate").eq("ativa", true),
     admin.from("story_ciclo_posts").select("account_id, horario_id, status").eq("dia", dataISO),
   ]);
 
   const categoriasPorId = new Map<string, { account_id: string; dias_semana: number[] }>();
-  for (const c of (categorias ?? []) as { id: string; account_id: string; dias_semana: number[] }[]) {
+  for (const c of (categorias ?? []) as ({ id: string; account_id: string; dias_semana: number[] } & Periodo)[]) {
+    if (!valeNoDia(c, dataISO)) continue;
     categoriasPorId.set(c.id, c);
   }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { registrarSaude } from "@/lib/saudeMotores";
 import { executarPublicarStoriesSemanal } from "@/lib/engines/publicarStoriesSemanal";
 import { executarPublicarFeed } from "@/lib/engines/publicarFeed";
 import { executarPublicarStoriesCiclo } from "@/lib/engines/publicarStoriesCiclo";
@@ -61,5 +62,15 @@ async function executar(req: NextRequest) {
     comSeguranca("Story Weather", () => executarStoryWeather(admin)),
   ]);
 
-  return NextResponse.json({ storiesSemanal, feed, storiesCiclo, storiesUnico, storyWeather });
+  // Motor que falhou por inteiro: log + e-mail se repetir (3 rodadas), e 500 em
+  // vez de 200 pra falha não passar despercebida.
+  const houveFalha = await registrarSaude(admin, {
+    "Stories da semana fixa": storiesSemanal,
+    Feed: feed,
+    "Story Engine": storiesCiclo,
+    "Datas especiais": storiesUnico,
+    "Story Weather": storyWeather,
+  }, 3);
+
+  return NextResponse.json({ storiesSemanal, feed, storiesCiclo, storiesUnico, storyWeather }, { status: houveFalha ? 500 : 200 });
 }

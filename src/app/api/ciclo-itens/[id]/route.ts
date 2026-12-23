@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { removerDoBackup } from "@/lib/backupCiclo";
 
 // Remove uma imagem/vídeo do balde de uma categoria. Não afeta Stories já
 // gerados a partir dela (media_url/media_path deles são cópia própria, ver
@@ -24,6 +25,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     } catch {
       // Ignorado de propósito — o pior caso é um arquivo órfão no bucket.
     }
+    await removerDoBackup(admin, [atual.media_path]);
   }
 
   return NextResponse.json({ ok: true });

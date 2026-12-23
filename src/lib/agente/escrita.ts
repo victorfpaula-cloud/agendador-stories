@@ -99,15 +99,15 @@ export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
   },
   {
     name: "criar_categoria_story_engine",
-    description: "Cria uma categoria do Story Engine (grupo de artes que gira sozinho). dias_semana: 1=segunda ... 7=domingo.",
-    inputSchema: obj({ conta_id: CONTA, nome: { type: "string" }, dias_semana: { type: "array", items: { type: "integer" } } }, ["conta_id", "nome"]),
-    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/ciclo-categorias`, corpo: { nome: str(a.nome), diasSemana: a.dias_semana } }),
+    description: "Cria uma categoria do Story Engine (grupo de artes que gira sozinho). dias_semana: 1=segunda ... 7=domingo. Período de validade opcional para campanhas (ex.: Natal até 25/12).",
+    inputSchema: obj({ conta_id: CONTA, nome: { type: "string" }, dias_semana: { type: "array", items: { type: "integer" } }, valida_de: { type: "string", description: "Opcional. Primeiro dia (AAAA-MM-DD); vazio tira o limite" }, valida_ate: { type: "string", description: "Opcional. Último dia, inclusive (AAAA-MM-DD); vazio tira o limite" } }, ["conta_id", "nome"]),
+    montar: (a) => ({ metodo: "POST", caminho: `/api/accounts/${id(a.conta_id)}/ciclo-categorias`, corpo: { nome: str(a.nome), diasSemana: a.dias_semana, validaDe: a.valida_de, validaAte: a.valida_ate } }),
   },
   {
     name: "editar_categoria_story_engine",
-    description: "Edita nome, dias da semana ou liga/pausa (ativa) uma categoria do Story Engine. Envie só o que muda.",
-    inputSchema: obj({ categoria_id: { type: "string" }, nome: { type: "string" }, dias_semana: { type: "array", items: { type: "integer" } }, ativa: { type: "boolean" } }, ["categoria_id"]),
-    montar: (a) => ({ metodo: "PATCH", caminho: `/api/ciclo-categorias/${id(a.categoria_id)}`, corpo: { nome: a.nome, diasSemana: a.dias_semana, ativa: a.ativa } }),
+    description: "Edita nome, dias da semana, período de validade ou liga/pausa (ativa) uma categoria do Story Engine. Envie só o que muda.",
+    inputSchema: obj({ categoria_id: { type: "string" }, nome: { type: "string" }, dias_semana: { type: "array", items: { type: "integer" } }, valida_de: { type: "string", description: "Opcional. Primeiro dia (AAAA-MM-DD); vazio tira o limite" }, valida_ate: { type: "string", description: "Opcional. Último dia, inclusive (AAAA-MM-DD); vazio tira o limite" }, ativa: { type: "boolean" } }, ["categoria_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/ciclo-categorias/${id(a.categoria_id)}`, corpo: { nome: a.nome, diasSemana: a.dias_semana, validaDe: a.valida_de, validaAte: a.valida_ate, ativa: a.ativa } }),
   },
   {
     name: "apagar_categoria_story_engine",

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerPeriodo } from "@/lib/periodo";
+import { removerDoBackup } from "@/lib/backupCiclo";
 
 function normalizarDiasSemana(valor: unknown): number[] | null {
   if (!Array.isArray(valor)) return null;
@@ -31,6 +33,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     patch.ativa = body.ativa;
   }
 
+  const periodo = lerPeriodo(body);
+  if (periodo.erro) return NextResponse.json({ erro: periodo.erro }, { status: 400 });
+  Object.assign(patch, periodo.patch);
+
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ erro: "Nada pra atualizar." }, { status: 400 });
   }
@@ -42,6 +48,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     .select("*, story_ciclo_horario(*)")
     .single();
 
+  if (error?.code === "23514") {
+    return NextResponse.json({ erro: "A data de início precisa ser antes da data de fim." }, { status: 400 });
+  }
   if (error) {
     return NextResponse.json({ erro: error.message }, { status: 500 });
   }
@@ -68,6 +77,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
     } catch {
       // Ignorado de propósito — ver comentário acima.
     }
+    await removerDoBackup(admin, paths);
   }
 
   return NextResponse.json({ ok: true });

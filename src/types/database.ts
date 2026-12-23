@@ -190,6 +190,9 @@ export interface StoryCicloCategoria {
   // Chave de ligar/desligar — pausa sem apagar nada (horários, imagens e o
   // "usado_em" de cada item ficam intactos pra quando reativar).
   ativa: boolean;
+  // Período opcional (AAAA-MM-DD, inclusivo). Nulo = sem limite.
+  valida_de: string | null;
+  valida_ate: string | null;
   created_at: string;
 }
 

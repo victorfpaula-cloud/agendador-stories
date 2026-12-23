@@ -1,4 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { valeNoDia } from "@/lib/periodo";
 import { MENSAGEM_DIA_FECHADO, carregarDiasFechados, chaveDiaFechado, dataEmSaoPaulo } from "@/lib/diasFechados";
 
 // "Linha do dia": junta, num formato só, tudo o que uma conta (ou todas) tem
@@ -97,7 +98,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     filtraConta(admin.from("schedule_slots").select("id, account_id, time_of_day, media_type, media_url").eq("day_of_week", dow).eq("is_active", true)),
     filtraConta(admin.from("publish_log").select("slot_id, account_id, status, error_message").eq("scheduled_for", dia)),
     admin.from("story_ciclo_horario").select("id, category_id, horario, is_active"),
-    filtraConta(admin.from("story_ciclo_categoria").select("id, account_id, nome, dias_semana, ativa")),
+    filtraConta(admin.from("story_ciclo_categoria").select("id, account_id, nome, dias_semana, ativa, valida_de, valida_ate")),
     filtraConta(admin.from("story_ciclo_posts").select("id, account_id, category_id, horario_id, status, scheduled_at, error_message, media_url").eq("dia", dia)),
     filtraConta(admin.from("story_unico_posts").select("id, account_id, scheduled_at, status, error_message, ignora_dia_fechado, media_url").eq("dia", dia)),
     admin
@@ -155,7 +156,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
   for (const h of (horariosR.data ?? []) as Linha[]) {
     const cat = categorias.get(h.category_id);
     if (!cat || !h.is_active || !cat.ativa || !contaConhecida(cat.account_id)) continue;
-    if (!(cat.dias_semana as number[]).includes(dow)) continue;
+    if (!(cat.dias_semana as number[]).includes(dow) || !valeNoDia(cat, dia)) continue;
     horariosVirtuais.add(h.id);
     const hora = String(h.horario).slice(0, 5);
     const post = postPorHorario.get(h.id);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { registrarSaude } from "@/lib/saudeMotores";
 import { executarGeracaoStoriesCiclo } from "@/lib/storyCicloGeracao";
 
 // Chamada de 30 em 30 min que gera o conteúdo novo do Story Engine (sorteia
@@ -37,5 +38,9 @@ async function executar(req: NextRequest) {
 
   const storiesCiclo = await comSeguranca("Story Engine", () => executarGeracaoStoriesCiclo(admin));
 
-  return NextResponse.json({ storiesCiclo });
+  // Motor que falhou por inteiro: log + e-mail se repetir (2 rodadas), e 500 em
+  // vez de 200 pra falha não passar despercebida.
+  const houveFalha = await registrarSaude(admin, { "Geração do Story Engine": storiesCiclo }, 2);
+
+  return NextResponse.json({ storiesCiclo }, { status: houveFalha ? 500 : 200 });
 }

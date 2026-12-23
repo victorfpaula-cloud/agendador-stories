@@ -3,8 +3,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarStory, MetaApiError } from "@/lib/meta";
 import { crossPostStoryFacebook } from "@/lib/crossPostStoryFacebook";
 import { enviarEmail } from "@/lib/email";
+import { recuperarStoriesTravados } from "@/lib/engines/travados";
 import { restaurarDoBackup } from "@/lib/backupCiclo";
-import { MENSAGEM_DIA_FECHADO, carregarDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
+import { MENSAGEM_DIA_FECHADO, exigirDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
 import type { Account, StoryCicloPost } from "@/types/database";
 
 function formatarDataHoraSaoPaulo(iso: string): string {
@@ -57,6 +58,8 @@ const TOLERANCIA_ATRASO_MS = 2 * 60 * 60 * 1000;
 export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof createAdminClient>) {
   const agoraISO = new Date().toISOString();
 
+  await recuperarStoriesTravados(admin, "story_ciclo_posts", "Story Engine");
+
   const { data: devidos, error } = await admin
     .from("story_ciclo_posts")
     .select("*, accounts(*)")
@@ -71,7 +74,7 @@ export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof crea
   const resultados: Array<{ postId: string; status: string; detalhe?: string }> = [];
 
   // Contas com "dia fechado" não publicam nada nesse dia (ver src/lib/diasFechados.ts).
-  const fechados = await carregarDiasFechados(
+  const fechados = await exigirDiasFechados(
     admin,
     ((devidos ?? []) as StoryCicloPost[]).map((p) => p.dia)
   );
@@ -96,7 +99,8 @@ export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof crea
         `A conta "${conta.name}" teve um erro ao tentar publicar um Story do Story Engine agendado ` +
         `pra ${formatarDataHoraSaoPaulo(item.scheduled_at)}, depois de ${tentativas} tentativas.\n\n` +
         `Erro: ${msg}\n\n` +
-        `Publica esse Story manualmente.`,
+        `Publica esse Story manualmente.` +
+        (item.media_url ? `\n\nArte: ${item.media_url}` : ""),
     });
   }
 
@@ -129,7 +133,7 @@ export async function executarPublicarStoriesCiclo(admin: ReturnType<typeof crea
 
     const { data: reivindicado } = await admin
       .from("story_ciclo_posts")
-      .update({ status: "publishing" })
+      .update({ status: "publishing", reivindicado_em: new Date().toISOString() })
       .eq("id", item.id)
       .eq("status", "pending")
       .select("id");

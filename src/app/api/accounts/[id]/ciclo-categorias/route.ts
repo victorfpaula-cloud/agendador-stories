@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerPeriodo } from "@/lib/periodo";
 
 // Lista/cria categorias do Story Engine de uma conta. Cada categoria já é o
 // "slot" completo: nome + dias da semana ativos — os horários e as imagens
@@ -59,10 +60,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ erro: "Dá um nome pra categoria." }, { status: 400 });
   }
   const diasSemana = normalizarDiasSemana(body?.diasSemana);
+  const periodo = lerPeriodo(body);
+  if (periodo.erro) return NextResponse.json({ erro: periodo.erro }, { status: 400 });
 
   const { data, error } = await admin
     .from("story_ciclo_categoria")
-    .insert({ account_id: accountId, nome, dias_semana: diasSemana })
+    .insert({ account_id: accountId, nome, dias_semana: diasSemana, ...periodo.patch })
     .select("*, story_ciclo_horario(*)")
     .single();
 

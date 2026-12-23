@@ -2,13 +2,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarStory, MetaApiError } from "@/lib/meta";
 import { crossPostStoryFacebook } from "@/lib/crossPostStoryFacebook";
 import { enviarEmail } from "@/lib/email";
-import { MENSAGEM_DIA_FECHADO, carregarDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
+import { recuperarStoriesTravados } from "@/lib/engines/travados";
+import { MENSAGEM_DIA_FECHADO, exigirDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
 
 // Motor do Agendamento Único: cada linha de story_unico_posts é um Story de
 // um dia. Mesmo padrão dos outros motores (reivindica, 3 tentativas, e-mail
 // só no erro definitivo, respeita "dias fechados"). As linhas do mesmo
 // grupo dividem UM arquivo — ele só é apagado quando nenhuma linha do grupo
-// está mais pendente.
+// está mais pendente e nenhuma falhou (quem falhou ainda precisa da arte).
 const LIMITE_TENTATIVAS = 3;
 
 type Linha = {
@@ -25,6 +26,8 @@ type Linha = {
 };
 
 export async function executarPublicarStoriesUnico(admin: ReturnType<typeof createAdminClient>) {
+  await recuperarStoriesTravados(admin, "story_unico_posts", "Datas especiais");
+
   const { data: devidos, error } = await admin
     .from("story_unico_posts")
     .select("*, accounts(*)")
@@ -34,17 +37,19 @@ export async function executarPublicarStoriesUnico(admin: ReturnType<typeof crea
   if (error) return { erro: error.message };
 
   const lista = (devidos ?? []) as Linha[];
-  const fechados = await carregarDiasFechados(admin, lista.map((l) => l.dia));
+  const fechados = await exigirDiasFechados(admin, lista.map((l) => l.dia));
   const resultados: { id: string; status: string; detalhe?: string }[] = [];
 
   async function limparArquivoSeAcabou(grupoId: string, path: string | null) {
     if (!path) return;
-    const { count } = await admin
-      .from("story_unico_posts")
-      .select("id", { count: "exact", head: true })
-      .eq("grupo_id", grupoId)
-      .in("status", ["pending", "publishing"]);
-    if ((count ?? 0) === 0) {
+    const { data: doGrupo, error: erroGrupo } = await admin.from("story_unico_posts").select("status, error_message").eq("grupo_id", grupoId);
+    // Sem conseguir conferir o grupo, não apaga nada.
+    if (erroGrupo || !doGrupo) return;
+    // Dia que falhou ainda precisa da arte (o aviso manda publicar à mão).
+    const emUso = (doGrupo as { status: string; error_message: string | null }[]).some(
+      (l) => l.status === "pending" || l.status === "publishing" || (l.status === "error" && l.error_message !== MENSAGEM_DIA_FECHADO)
+    );
+    if (!emUso) {
       await admin.storage.from("story-media").remove([path]);
       await admin.from("story_unico_posts").update({ media_url: null, media_path: null }).eq("grupo_id", grupoId);
     }
@@ -61,7 +66,7 @@ export async function executarPublicarStoriesUnico(admin: ReturnType<typeof crea
 
     const { data: reivindicado } = await admin
       .from("story_unico_posts")
-      .update({ status: "publishing" })
+      .update({ status: "publishing", reivindicado_em: new Date().toISOString() })
       .eq("id", item.id)
       .eq("status", "pending")
       .select("id");
@@ -78,9 +83,8 @@ export async function executarPublicarStoriesUnico(admin: ReturnType<typeof crea
       // Conta pausada de propósito: não faz sentido avisar por e-mail.
       if (conta.is_active) await enviarEmail({
         assunto: `Erro ao publicar Story (Agendamento Único) — ${conta.name}`,
-        corpo: `A conta "${conta.name}" teve um erro ao publicar um Story do Agendamento Único (dia ${item.dia}), depois de ${tentativas} tentativas.\n\nErro: ${msg}\n\nPublica esse Story manualmente.`,
+        corpo: `A conta "${conta.name}" teve um erro ao publicar um Story do Agendamento Único (dia ${item.dia}), depois de ${tentativas} tentativas.\n\nErro: ${msg}\n\nPublica esse Story manualmente.${item.media_url ? `\n\nArte: ${item.media_url}` : ""}`,
       });
-      await limparArquivoSeAcabou(item.grupo_id, item.media_path);
     }
 
     if (!conta.is_active) {

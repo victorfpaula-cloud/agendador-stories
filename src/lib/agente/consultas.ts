@@ -122,7 +122,7 @@ export async function verResultados(admin: Admin, mes?: string) {
 // Categorias do Story Engine de uma conta, com horários e estoque de artes.
 export async function verStoryEngine(admin: Admin, contaId: string) {
   if (!ehId(contaId)) throw new ErroDeUso("Conta inválida.");
-  const { data: cats, error } = await admin.from("story_ciclo_categoria").select("id, nome, ativa, dias_semana, story_ciclo_horario(horario, is_active)").eq("account_id", contaId).order("created_at", { ascending: true });
+  const { data: cats, error } = await admin.from("story_ciclo_categoria").select("id, nome, ativa, dias_semana, valida_de, valida_ate, story_ciclo_horario(horario, is_active)").eq("account_id", contaId).order("created_at", { ascending: true });
   if (error) throw new Error("Não consegui ler o Story Engine.");
   const ids = (cats ?? []).map((c: { id: string }) => c.id);
   const cont = new Map<string, { total: number; novas: number }>();
@@ -135,7 +135,7 @@ export async function verStoryEngine(admin: Admin, contaId: string) {
       cont.set(i.category_id, c);
     }
   }
-  type Cat = { id: string; nome: string; ativa: boolean; dias_semana: number[]; story_ciclo_horario: { horario: string; is_active: boolean }[] | null };
+  type Cat = { id: string; nome: string; ativa: boolean; dias_semana: number[]; valida_de: string | null; valida_ate: string | null; story_ciclo_horario: { horario: string; is_active: boolean }[] | null };
   return {
     conta_id: contaId,
     categorias: ((cats ?? []) as Cat[]).map((c) => ({
@@ -143,6 +143,8 @@ export async function verStoryEngine(admin: Admin, contaId: string) {
       nome: c.nome,
       ativa: c.ativa,
       dias_da_semana: c.dias_semana, // 1 = segunda ... 7 = domingo
+      valida_de: c.valida_de, // período opcional, inclusivo; null = sem limite
+      valida_ate: c.valida_ate,
       horarios: (c.story_ciclo_horario ?? []).filter((h) => h.is_active).map((h) => h.horario.slice(0, 5)).sort(),
       artes_total: cont.get(c.id)?.total ?? 0,
       artes_novas: cont.get(c.id)?.novas ?? 0,

@@ -1,7 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agoraEmSaoPaulo } from "@/lib/days";
-import { manterBackupDoCiclo } from "@/lib/backupCiclo";
-import { carregarDiasFechados, chaveDiaFechado } from "@/lib/diasFechados";
+import { copiarFaltantes, restaurarPerdidos } from "@/lib/backupCiclo";
+import { chaveDiaFechado, exigirDiasFechados } from "@/lib/diasFechados";
+import { valeNoDia } from "@/lib/periodo";
 
 // Geração de Stories do Story Engine (banco de imagens por categoria, gira
 // sem repetir) — pra cada horário ativo cujo dia da semana de hoje bate com
@@ -22,8 +23,8 @@ function minutosDoDia(hhmm: string): number {
 export async function executarGeracaoStoriesCiclo(admin: ReturnType<typeof createAdminClient>) {
   const { dataISO, diaSemanaIso, horaMinuto } = agoraEmSaoPaulo();
 
-  // Antes de gerar: restaura o que sumiu (se tiver cópia) e copia o que falta.
-  const backup = await manterBackupDoCiclo(admin);
+  // Antes de gerar: restaura o que sumiu (se tiver cópia).
+  const restaurados = await restaurarPerdidos(admin);
 
   const { data: horarios, error: erroHorarios } = await admin
     .from("story_ciclo_horario")
@@ -38,9 +39,10 @@ export async function executarGeracaoStoriesCiclo(admin: ReturnType<typeof creat
   // filtro logo depois ("diasSemana?.includes") já pula qualquer horário
   // cuja categoria não apareceu aqui, sem precisar de checagem extra.
   const categoriaIds = Array.from(new Set((horarios ?? []).map((h) => h.category_id as string)));
-  const { data: categorias, error: erroCategorias } = await admin
+  // O mesmo vale pra categoria fora do período de validade (ex.: Natal).
+  const { data: todas, error: erroCategorias } = await admin
     .from("story_ciclo_categoria")
-    .select("id, account_id, dias_semana")
+    .select("id, account_id, dias_semana, valida_de, valida_ate")
     .eq("ativa", true)
     .in("id", categoriaIds.length > 0 ? categoriaIds : [""]);
 
@@ -48,16 +50,21 @@ export async function executarGeracaoStoriesCiclo(admin: ReturnType<typeof creat
     return { erro: erroCategorias.message };
   }
 
+  const categorias = ((todas ?? []) as { id: string; account_id: string; dias_semana: number[]; valida_de: string | null; valida_ate: string | null }[]).filter(
+    (c) => valeNoDia(c, dataISO)
+  );
+
   const diasSemanaPorCategoria = new Map<string, number[]>(
-    ((categorias ?? []) as { id: string; dias_semana: number[] }[]).map((c) => [c.id, c.dias_semana])
+    categorias.map((c) => [c.id, c.dias_semana])
   );
   const contaPorCategoria = new Map<string, string>(
-    ((categorias ?? []) as { id: string; account_id: string }[]).map((c) => [c.id, c.account_id])
+    categorias.map((c) => [c.id, c.account_id])
   );
   // Conta com "dia fechado" hoje: nem gera o Story (não gasta imagem da fila).
-  const fechados = await carregarDiasFechados(admin, [dataISO]);
+  const fechados = await exigirDiasFechados(admin, [dataISO]);
 
   const resultados: Record<string, { gerado: boolean; motivo: string }> = {};
+  const errosDeGeracao: string[] = [];
 
   for (const h of (horarios ?? []) as { id: string; category_id: string; horario: string }[]) {
     const diasSemana = diasSemanaPorCategoria.get(h.category_id);
@@ -73,12 +80,22 @@ export async function executarGeracaoStoriesCiclo(admin: ReturnType<typeof creat
       continue;
     }
 
-    const { data } = await admin
+    const { data, error } = await admin
       .rpc("gerar_story_ciclo", { p_horario_id: h.id, p_dia: dataISO })
       .single<{ gerado: boolean; motivo: string; post_id: string | null }>();
 
+    if (error) errosDeGeracao.push(error.message);
     resultados[h.id] = { gerado: !!data?.gerado, motivo: data?.motivo ?? "erro_desconhecido" };
   }
 
-  return { dataISO, diaSemanaIso, resultados, backup };
+  // Só depois de gerar tudo: a cópia de segurança nunca atrasa um Story.
+  const copiados = await copiarFaltantes(admin);
+
+  return {
+    dataISO,
+    diaSemanaIso,
+    resultados,
+    backup: { copiados, restaurados },
+    ...(errosDeGeracao.length > 0 ? { erro: `${errosDeGeracao.length} horário(s) não geraram Story: ${errosDeGeracao[0]}` } : {}),
+  };
 }

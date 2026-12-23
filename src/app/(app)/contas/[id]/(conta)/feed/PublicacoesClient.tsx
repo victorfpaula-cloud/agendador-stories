@@ -71,6 +71,12 @@ function paraCampoDataHora(iso: string): string {
   return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
 }
 
+// Caminho de volta: o que está no campo é sempre horário de São Paulo, mesmo
+// se o aparelho estiver em outro fuso.
+function deCampoDataHora(valor: string): Date {
+  return new Date(`${valor}:00-03:00`);
+}
+
 // Mesma regra usada no servidor (/api/feed-posts) pra decidir o tipo do
 // post só pela quantidade/tipo de arquivo — mostrado aqui só como
 // informação pro usuário, quem decide de verdade é o servidor.
@@ -219,7 +225,7 @@ function ComporPost({
       setErro("Escolha a data e o horário do agendamento — ou ligue \"Publicar agora\".");
       return;
     }
-    const scheduledAt = publicarAgora ? new Date() : new Date(dataHora);
+    const scheduledAt = publicarAgora ? new Date() : deCampoDataHora(dataHora);
     if (!publicarAgora && (Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now())) {
       setErro("A data/horário do agendamento precisa ser no futuro.");
       return;
@@ -537,6 +543,13 @@ function CardPost({
         {post.status === "error" && post.error_message && (
           <p className="mt-1 text-xs text-red-600">{post.error_message}</p>
         )}
+        {contas
+          .filter((c) => c.status === "error" && c.error_message)
+          .map((c) => (
+            <p key={c.id} className="mt-1 break-words text-xs text-red-600">
+              <strong>{c.accounts.name}:</strong> {c.error_message}
+            </p>
+          ))}
 
         <div className="mt-2 flex items-center gap-3 border-t border-slate-100 pt-2">
           {podeEditar && (
@@ -604,7 +617,7 @@ function EditarPost({
       setErro("Escolha a data e o horário do agendamento.");
       return;
     }
-    const scheduledAt = new Date(dataHora);
+    const scheduledAt = deCampoDataHora(dataHora);
     if (Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
       setErro("A data/horário do agendamento precisa ser no futuro.");
       return;

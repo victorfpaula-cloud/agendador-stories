@@ -1,7 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarPostFeed, publicarPostCarrossel, publicarCrossPostNaPagina, MetaApiError } from "@/lib/meta";
 import { enviarEmail } from "@/lib/email";
-import { MENSAGEM_DIA_FECHADO, carregarDiasFechados, chaveDiaFechado, dataEmSaoPaulo } from "@/lib/diasFechados";
+import { MENSAGEM_DIA_FECHADO, exigirDiasFechados, chaveDiaFechado, dataEmSaoPaulo } from "@/lib/diasFechados";
 import type { Account, FeedPostAccount, FeedPostMedia } from "@/types/database";
 
 function formatarDataHoraSaoPaulo(iso: string): string {
@@ -52,7 +52,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
   const resultados: Array<{ postId: string; status: string; detalhe?: string }> = [];
 
   // Contas com "dia fechado" não publicam nada nesse dia (ver src/lib/diasFechados.ts).
-  const fechados = await carregarDiasFechados(
+  const fechados = await exigirDiasFechados(
     admin,
     ((devidos ?? []) as any[]).map((p) => dataEmSaoPaulo(p.scheduled_at))
   );

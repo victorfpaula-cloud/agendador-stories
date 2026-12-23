@@ -1,5 +1,7 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { ItemDoDia } from "@/lib/linhaDoDia";
+import { agoraEmSaoPaulo } from "@/lib/days";
+import { valeNoDia } from "@/lib/periodo";
 
 // Extras da tela Hoje. SÓ LEITURA: nada aqui escreve no banco nem fala com o
 // Instagram nem com o serviço de previsão (usa a última leitura já guardada).
@@ -80,7 +82,7 @@ export const ESTOQUE_MINIMO = 3;
 
 export async function buscarEstoqueBaixo(admin: Admin): Promise<{ lista: EstoqueBaixo[]; falhou: boolean }> {
   const [cats, itens] = await Promise.all([
-    admin.from("story_ciclo_categoria").select("id, account_id, nome, ativa, story_ciclo_horario(id)"),
+    admin.from("story_ciclo_categoria").select("id, account_id, nome, ativa, valida_de, valida_ate, story_ciclo_horario(id)"),
     admin.from("story_ciclo_item").select("category_id, usado_em"),
   ]);
   if (cats.error || itens.error) return { lista: [], falhou: true };
@@ -92,8 +94,8 @@ export async function buscarEstoqueBaixo(admin: Admin): Promise<{ lista: Estoque
     cont.set(i.category_id, c);
   }
   const lista: EstoqueBaixo[] = [];
-  for (const c of (cats.data ?? []) as { id: string; account_id: string; nome: string; ativa: boolean; story_ciclo_horario: { id: string }[] | null }[]) {
-    if (!c.ativa || (c.story_ciclo_horario ?? []).length === 0) continue;
+  for (const c of (cats.data ?? []) as { id: string; account_id: string; nome: string; ativa: boolean; valida_de: string | null; valida_ate: string | null; story_ciclo_horario: { id: string }[] | null }[]) {
+    if (!c.ativa || !valeNoDia(c, agoraEmSaoPaulo().dataISO) || (c.story_ciclo_horario ?? []).length === 0) continue;
     const n = cont.get(c.id) ?? { total: 0, novas: 0 };
     if (n.novas < ESTOQUE_MINIMO) lista.push({ contaId: c.account_id, categoria: c.nome, novas: n.novas, total: n.total });
   }

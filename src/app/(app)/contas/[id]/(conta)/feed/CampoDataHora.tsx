@@ -6,7 +6,7 @@ import { useState } from "react";
 // no celular o seletor do navegador fechava sem confirmar e não ficava claro
 // se a data tinha sido salva. Aqui ele escolhe o dia e a hora e só vale depois
 // de tocar em "OK". O valor continua no mesmo formato de antes
-// ("AAAA-MM-DDTHH:mm", horário local), então o resto da tela não muda.
+// ("AAAA-MM-DDTHH:mm", horário de São Paulo), então o resto da tela não muda.
 function formatar(valor: string): string {
   const [d, h] = valor.split("T");
   if (!d || !h) return "";
@@ -14,11 +14,8 @@ function formatar(valor: string): string {
   return `${dia}/${mes}/${ano} às ${h.slice(0, 5)}`;
 }
 
-function hojeLocal(): string {
-  const agora = new Date();
-  const mes = String(agora.getMonth() + 1).padStart(2, "0");
-  const dia = String(agora.getDate()).padStart(2, "0");
-  return `${agora.getFullYear()}-${mes}-${dia}`;
+function hojeSP(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
 export default function CampoDataHora({
@@ -42,7 +39,7 @@ export default function CampoDataHora({
   }
 
   const completo = !!data && !!hora;
-  const jaPassou = completo && new Date(`${data}T${hora}`).getTime() <= Date.now();
+  const jaPassou = completo && new Date(`${data}T${hora}:00-03:00`).getTime() <= Date.now();
 
   function confirmar() {
     if (!completo || jaPassou) return;
@@ -72,7 +69,7 @@ export default function CampoDataHora({
               <input
                 type="date"
                 value={data}
-                min={hojeLocal()}
+                min={hojeSP()}
                 onChange={(e) => setData(e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
               />

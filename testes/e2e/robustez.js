@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+'use strict';
+// Provoca falhas de propósito e confere que os motores se comportam com segurança.
+// Uso: E2E_EMAIL=1 ./start.sh ../.. 3300 robustez && node robustez.js http://localhost:3300
+const fs = require('fs'), path = require('path');
+const APP = process.argv[2] || 'http://localhost:3300', SUPA = process.env.SUPA_URL || 'http://localhost:54321';
+const GUARD = path.join(__dirname, 'logs', `guard-${new URL(APP).port}.jsonl`);
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b ?? {}) }).then((r) => r.json());
+const reset = () => post(`${SUPA}/__admin/reset`), fail = (l) => post(`${SUPA}/__admin/fail`, l), set = (t, b) => post(`${SUPA}/__admin/set/${t}`, b);
+const dump = (t) => fetch(`${SUPA}/__admin/dump/${t}`).then((r) => r.json());
+const cron = async (n) => { const r = await fetch(`${APP}/api/cron/${n}`, { headers: { 'x-cron-secret': 'testsecret' } }); return { status: r.status, json: await r.json() }; };
+const linhas = () => (fs.existsSync(GUARD) ? fs.readFileSync(GUARD, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const emails = () => linhas().filter((l) => l.host === 'api.resend.com').length, meta = () => linhas().filter((l) => /facebook|instagram/.test(l.host)).length;
+const min = (n) => new Date(Date.now() - n * 60000).toISOString();
+const hojeSP = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+const dias = (n) => { const d = new Date(hojeSP() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const storage = () => fetch(`${SUPA}/__admin/storage`).then((r) => r.json());
+let ok = 0, nok = 0;
+const caso = async (nome, fn) => { await reset(); try { await fn(); ok++; console.log('PASS', nome); } catch (e) { nok++; console.log('FAIL', nome, '\n     ', e.message); } };
+const eq = (a, b, m = '') => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} esperado ${JSON.stringify(b)}, veio ${JSON.stringify(a)}`); };
+const ERRO = { status: 500, body: { code: 'XX', message: 'banco fora' } }, JWT = { status: 401, body: { code: 'PGRST303', message: 'JWT issued at future' } };
+
+async function unico(extra = {}) {
+  const base = (await dump('story_ciclo_item'))[0], conta = (await dump('accounts')).find((a) => a.is_active);
+  return set('story_unico_posts', { row: { grupo_id: crypto.randomUUID(), account_id: conta.id, dia: hojeSP(), scheduled_at: min(2), media_url: base.media_url, media_path: base.media_path, media_type: 'IMAGE', status: 'pending', ...extra } });
+}
+const ver = async (t, id) => (await dump(t)).find((x) => x.id === id);
+
+(async () => {
+  await caso('dias fechados ilegíveis: nada é publicado e o Story continua na fila', async () => {
+    const u = await unico(); await fail([{ path: '/rest/v1/dias_fechados', times: 99, ...ERRO }]); const m = meta();
+    const r = await cron('publicar-tudo'); eq(r.status, 500); if (!/dias fechados/.test(r.json.storiesUnico.erro)) throw new Error(JSON.stringify(r.json.storiesUnico));
+    const d = await ver('story_unico_posts', u.id); eq([d.status, d.tentativas], ['pending', 0]); eq(meta(), m, 'chamadas ao Instagram');
+  });
+  await caso('dias fechados falham 1x: a repetição resolve e segue', async () => {
+    const u = await unico(); await set('dias_fechados', { row: { account_id: u.account_id, dia: u.dia } });
+    await fail([{ path: '/rest/v1/dias_fechados', times: 1, ...ERRO }]); const m = meta();
+    const r = await cron('publicar-tudo'); eq(r.status, 200); eq((await ver('story_unico_posts', u.id)).error_message, 'Dia fechado — não publicado.'); eq(meta(), m);
+  });
+  await caso('dia fechado com "sai mesmo assim": tenta publicar', async () => {
+    const u = await unico({ ignora_dia_fechado: true }); await set('dias_fechados', { row: { account_id: u.account_id, dia: u.dia } }); const m = meta();
+    await cron('publicar-tudo'); eq((await ver('story_unico_posts', u.id)).tentativas, 1); if (meta() <= m) throw new Error('não tentou');
+  });
+  await caso('401 "JWT issued at future": repete e a rodada passa', async () => {
+    await fail([{ path: '/rest/v1/', times: 2, ...JWT }]); const r = await cron('publicar-stories-ciclo'); eq(r.status, 200); eq(r.json.erro, undefined);
+  });
+  await caso('401 em gravação: repete sem duplicar', async () => {
+    const u = await unico(); await fail([{ path: '/rest/v1/story_unico_posts', method: 'PATCH', times: 1, ...JWT }]);
+    await cron('publicar-tudo'); eq((await ver('story_unico_posts', u.id)).tentativas, 1);
+  });
+  await caso('401 por outro motivo: não fica repetindo', async () => {
+    await fail([{ path: '/rest/v1/', times: 99, status: 401, body: { message: 'Invalid API key' } }]); const t = Date.now();
+    const r = await cron('publicar-stories-ciclo'); if (!r.json.erro) throw new Error('devia dar erro'); if (Date.now() - t > 1500) throw new Error('demorou');
+  });
+  await caso('motor falhando: 1 e-mail na 3ª vez seguida, sem repetir, e zera ao voltar', async () => {
+    const e = emails(); await fail([{ path: '/rest/v1/schedule_slots', times: 99, ...ERRO }]);
+    for (const n of [0, 0, 1, 1, 1]) { eq((await cron('publicar-tudo')).status, 500); eq(emails() - e, n, 'e-mails'); }
+    await fail([]); eq((await cron('publicar-tudo')).status, 200); eq((await dump('motor_saude')).map((m) => m.falhas_seguidas), [0]); eq(emails() - e, 1);
+  });
+  await caso('tabela de saúde fora do ar: publicação segue e não dispara e-mail', async () => {
+    const e = emails(); await fail([{ path: '/rest/v1/motor_saude', times: 99, ...ERRO }]); for (let i = 0; i < 4; i++) eq((await cron('publicar-tudo')).status, 200); eq(emails(), e);
+  });
+  for (const [t, extra] of [['story_unico_posts', {}], ['story_ciclo_posts', {}]]) {
+    await caso(`${t}: preso há 20 min vira erro, avisa 1x e não republica`, async () => {
+      const base = t === 'story_unico_posts' ? await unico({ status: 'publishing', reivindicado_em: min(20), scheduled_at: min(21) }) : await cicloPreso({ reivindicado_em: min(20), scheduled_at: min(21) });
+      const e = emails(), m = meta(); await cron('publicar-tudo'); await cron('publicar-tudo');
+      const d = await ver(t, base.id); eq(d.status, 'error'); if (!/travou/.test(d.error_message)) throw new Error(d.error_message); eq(emails() - e, 1); eq(meta(), m); if (!d.media_url) throw new Error('perdeu a arte');
+    });
+    await caso(`${t}: publicando agora (atrasado 90 min, começou há 3) não é mexido`, async () => {
+      const x = { status: 'publishing', reivindicado_em: min(3), scheduled_at: min(90) }; const b = t === 'story_unico_posts' ? await unico(x) : await cicloPreso(x);
+      await cron('publicar-tudo'); eq((await ver(t, b.id)).status, 'publishing');
+    });
+    await caso(`${t}: preso antigo, sem registro, fecha sem e-mail`, async () => {
+      const x = { status: 'publishing', scheduled_at: min(60 * 24 * 60) }; const b = t === 'story_unico_posts' ? await unico(x) : await cicloPreso(x);
+      const e = emails(); await cron('publicar-tudo'); eq((await ver(t, b.id)).status, 'error'); eq(emails(), e);
+    });
+  }
+  async function cicloPreso(x) {
+    const it = (await dump('story_ciclo_item'))[0], c = (await dump('story_ciclo_categoria')).find((k) => k.id === it.category_id);
+    return set('story_ciclo_posts', { row: { account_id: c.account_id, category_id: c.id, dia: hojeSP(), media_url: it.media_url, media_path: it.media_path, media_type: 'IMAGE', status: 'publishing', ...x } });
+  }
+  await caso('Datas especiais: 3 falhas => erro, 1 e-mail e a arte continua guardada', async () => {
+    const u = await unico(); const e = emails(); for (let i = 0; i < 4; i++) await cron('publicar-tudo');
+    const d = await ver('story_unico_posts', u.id); eq([d.status, d.tentativas, !!d.media_url], ['error', 3, true]); eq(emails() - e, 1);
+    if (!(await storage()).some((o) => o.key === `story-media/${u.media_path}`)) throw new Error('arquivo apagado');
+  });
+  await caso('Datas especiais: dia fechado sem mais nada no grupo ainda limpa o arquivo (como antes)', async () => {
+    const u = await unico(); await set('dias_fechados', { row: { account_id: u.account_id, dia: u.dia } }); await cron('publicar-tudo');
+    if ((await storage()).some((o) => o.key === `story-media/${u.media_path}`)) throw new Error('não limpou');
+  });
+  await caso('Datas especiais: dia fechado com outro dia pendente mantém o arquivo', async () => {
+    const u = await unico(); await unico({ grupo_id: u.grupo_id, dia: dias(1), scheduled_at: min(-1440) }); await set('dias_fechados', { row: { account_id: u.account_id, dia: u.dia } }); await cron('publicar-tudo');
+    if (!(await storage()).some((o) => o.key === `story-media/${u.media_path}`)) throw new Error('apagou');
+  });
+  for (const [nome, p, gera] of [['sem período', {}, true], ['último dia é hoje', { valida_ate: dias(0) }, true], ['acabou ontem', { valida_ate: dias(-1) }, false], ['começa amanhã', { valida_de: dias(1) }, false], ['começa hoje', { valida_de: dias(0) }, true]]) {
+    await caso(`Story Engine, categoria ${nome}: ${gera ? 'gera' : 'não gera'}`, async () => {
+      const it = (await dump('story_ciclo_item'))[0]; const c = (await dump('story_ciclo_categoria')).find((k) => k.id === it.category_id);
+      await set('story_ciclo_categoria', { id: c.id, patch: { ativa: true, dias_semana: [1, 2, 3, 4, 5, 6, 7], ...p } });
+      const h = await set('story_ciclo_horario', { row: { category_id: c.id, horario: '23:59:00' } });
+      const r = await cron('gerar-tudo'); eq(r.status, 200); eq((await dump('story_ciclo_posts')).some((x) => x.horario_id === h.id), gera);
+    });
+  }
+  console.log(`\nPASS ${ok}  FAIL ${nok}`); process.exit(nok ? 1 : 0);
+})();

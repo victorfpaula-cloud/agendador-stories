@@ -8,3 +8,10 @@ node_modules
 # Gerados pelo build/typecheck
 tsconfig.tsbuildinfo
 next-env.d.ts
+
+# Testes locais
+testes/e2e/.run
+testes/e2e/logs
+testes/e2e/results
+testes/e2e/shots
+testes/e2e/baseline-app
