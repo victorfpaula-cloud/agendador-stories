@@ -3,6 +3,7 @@
 // Provoca falhas de propósito e confere que os motores se comportam com segurança.
 // Uso: E2E_EMAIL=1 E2E_DRIVE=1 ./start.sh ../.. 3300 robustez && node robustez.js http://localhost:3300
 const fs = require('fs'), path = require('path');
+const { cifrar } = require('./lib/common');
 const APP = process.argv[2] || 'http://localhost:3300', SUPA = process.env.SUPA_URL || 'http://localhost:54321';
 const GUARD = path.join(__dirname, 'logs', `guard-${new URL(APP).port}.jsonl`);
 const post = (u, b) => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b ?? {}) }).then((r) => r.json());
@@ -114,6 +115,17 @@ const destinos = async (p) => (await dump('feed_post_accounts')).filter((a) => a
   });
   await caso('Datas especiais: 1h50 atrasado ainda sai', async () => {
     const u = await unico({ scheduled_at: min(110) }); await set('accounts', { id: u.account_id, patch: { page_access_token: 'token-publica' } }); const n = publicados(); await cron('publicar-tudo'); eq((await ver('story_unico_posts', u.id)).status, 'success'); eq(publicados() - n, 1);
+  });
+  // ---- chaves das contas cifradas no banco
+  await caso('chave cifrada: publica no Instagram e no Facebook (foto e vídeo) e continua cifrada', async () => {
+    const chave = cifrar('token-publica'), a = await unico({ media_type: 'VIDEO' }), b = await unico(); await set('accounts', { id: a.account_id, patch: { page_access_token: chave, cross_post_facebook_stories: true } }); const antes = linhas().length; await cron('publicar-tudo');
+    for (const u of [a, b]) { const d = await ver('story_unico_posts', u.id); eq([d.status, d.error_message], ['success', null]); eq((await dump('fb_stories_log')).filter((l) => l.ref_id === u.id).map((l) => [l.status, l.erro]), [['success', null]], 'Facebook'); }
+    const fez = linhas().slice(antes), quantos = (k) => fez.filter((l) => l.kind === k).length; eq([quantos('publicou'), quantos('fb-video-comeco'), quantos('fb-video-envio'), quantos('fb-video-fim'), quantos('fb-video-recusado')], [2, 1, 1, 1, 0]); if (JSON.stringify(fez).includes('enc:v1:')) throw new Error('mandou a chave cifrada para fora');
+    eq((await ver('accounts', a.account_id)).page_access_token, chave, 'no banco');
+  });
+  await caso('chave cifrada que não abre: vira erro claro no Story, sem chamar o Instagram', async () => {
+    const u = await unico(); await set('accounts', { id: u.account_id, patch: { page_access_token: cifrar('token-publica', 'outro segredo qualquer, bem comprido') } }); const m = meta(); for (let i = 0; i < 3; i++) await cron('publicar-tudo');
+    const d = await ver('story_unico_posts', u.id); eq([d.status, meta() - m], ['error', 0]); if (!/não abriu\. Reconecte a conta/.test(d.error_message)) throw new Error(d.error_message);
   });
   await caso('Feed: 3 h atrasado vira erro sem ir ao Instagram, 1 e-mail e o arquivo fica', async () => {
     const p = await feed({ scheduled_at: min(180) }, [[0, 'pending'], [1, 'pending']]); const e = emails(), m = meta(); await cron('publicar-tudo'); await cron('publicar-tudo');

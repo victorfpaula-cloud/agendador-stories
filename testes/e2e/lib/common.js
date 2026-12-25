@@ -1,6 +1,7 @@
 'use strict';
 // Shared helpers for the API + UI suites: result collection, HTTP, fixtures ids, backend admin, tiny PNG writer, SP time helpers.
 const zlib = require('zlib');
+const crypto = require('crypto');
 const path = require('path');
 
 // ------------------------------------------------------------------ results
@@ -74,6 +75,11 @@ function makePng(w, h, seed = 1) {
 const STORY_PNG = (seed = 1) => makePng(108, 192, seed);   // 9:16
 const FEED_PNG = (seed = 1) => makePng(96, 120, seed);     // 4:5
 const SQUARE_PNG = (seed = 1) => makePng(100, 100, seed);  // 1:1 (gets cropped by the server)
+// Chave de acesso como o app guarda no banco (src/lib/chaves.ts); outro segredo = chave que o app não consegue abrir.
+function cifrar(chave, segredo = 'segredo-de-mentira-do-facebook-dos-testes') {
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', Buffer.from(crypto.hkdfSync('sha256', segredo, 'social-base', 'chaves das contas', 32)), iv), corpo = Buffer.concat([c.update(chave), c.final()]);
+  return 'enc:v1:' + Buffer.concat([iv, c.getAuthTag(), corpo]).toString('base64url');
+}
 const dataUrl = (png) => `data:image/png;base64,${png.toString('base64')}`;
 const FAKE_MP4 = () => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypmp42'), Buffer.alloc(40000, 9)]);
 
@@ -134,5 +140,5 @@ class Ctx {
 
 module.exports = {
   Results, assert, eq, includes, uid, ACC, ACTIVE, INACTIVE, NOT_FOUND_UUID, sp, addDays, hhmm, safeTime, futureDay,
-  makePng, STORY_PNG, FEED_PNG, SQUARE_PNG, dataUrl, FAKE_MP4, Ctx,
+  makePng, STORY_PNG, FEED_PNG, SQUARE_PNG, dataUrl, FAKE_MP4, cifrar, Ctx,
 };

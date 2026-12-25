@@ -1,4 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { apagarConexoesVencidas } from "@/lib/conexaoPendente";
 import { agoraEmSaoPaulo } from "@/lib/days";
 import { enviarEmail } from "@/lib/email";
 import { conferirAcesso, conferirAcessoGeral, listarPaginasGerenciadas, type EstadoDoAcesso } from "@/lib/meta";
@@ -57,6 +58,7 @@ export async function conferirConexoes(admin: Admin) {
     .select("id, name, page_id, ig_user_id, page_access_token, token_obtained_at, conexao_verificada_em, conexao_erro, conexao_avisada_em")
     .eq("is_active", true);
   if (error) return { erro: error.message };
+  await apagarConexoesVencidas(admin);
 
   // Quem está com a conexão caída é conferido em toda rodada: o aviso some assim que volta.
   const devidas = ((data ?? []) as Conta[]).filter((c) => c.conexao_erro || !c.conexao_verificada_em || Date.parse(c.conexao_verificada_em) < desde);

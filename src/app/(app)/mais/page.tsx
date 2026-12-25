@@ -1,12 +1,15 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
+import { lerCookieDeSessao } from "@/lib/acesso";
 import { createAdminClient } from "@/lib/supabase/admin";
 import Cabecalho, { Secao } from "@/components/ui/Cabecalho";
 import Avatar from "@/components/ui/Avatar";
 import GerarRelatorio from "@/components/conta/GerarRelatorio";
 import { IconeCalendario, IconeLink } from "@/components/ui/Icones";
 import LogoutButton from "../contas/LogoutButton";
+import DuasEtapas from "./DuasEtapas";
 
-// Mais: relatórios, conectar conta e sair.
+// Mais: relatórios, conectar conta, verificação em duas etapas e sair.
 export const dynamic = "force-dynamic";
 
 export default async function MaisPage() {
@@ -82,8 +85,10 @@ export default async function MaisPage() {
           </Link>
         </Secao>
 
-        <Secao titulo="Sessão">
-          <div className="rounded-2xl bg-white py-1 shadow-sm ring-1 ring-slate-200/70">
+        <Secao titulo="Seu acesso">
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
+            {/* Só entra com o código quem ligou: a sessão já diz se está ligada. */}
+            <DuasEtapas ligada={!!lerCookieDeSessao(cookies().getAll())?.comCodigo} />
             <LogoutButton />
           </div>
         </Secao>

@@ -190,9 +190,32 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
       await shot(pg, 'desktop-flow-login-ok');
       await go(pg, M.routes.mais);
       await loc.maisSair(pg).click(); await pg.waitForURL(/\/login/, { timeout: 15000 });
+      const saida = (await (await fetch(`${ctx.supa}/__admin/log`)).json()).filter((l) => l.path.startsWith('/auth/v1/logout')).pop();
+      eq(saida.path, '/auth/v1/logout?scope=local', 'sai só deste aparelho, sem derrubar os outros');
       await go(pg, '/contas'); await pg.waitForURL(/\/login/);   // session really gone
       pg._errs = pg._errs.filter((e) => !/status of 400/.test(e));
       noErrors(pg, 'login');
+    } finally { await pg.close2(); }
+  });
+
+  await flow('duas etapas: ligar em Mais, entrar com o código, perder o celular e desligar', async () => {
+    const { totp } = require('../fake-supabase/auth'), pg = await newPage('mobile', 'none'), ver = (t) => pg.getByText(t, { exact: true }).waitFor(), botao = (n) => pg.getByRole('button', { name: n, exact: true });
+    const correio = path.join(__dirname, '..', 'logs', `guard-${new URL(ctx.base).port}.jsonl`), codigoDoEmail = () => /\n([A-Z2-9]{5}-[A-Z2-9]{5})\n/.exec(fs.readFileSync(correio, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.kind === 'email' && /entrar/.test(l.url)).pop().texto)[1];
+    const senha = async () => { await loc.loginEmail(pg).fill(M.credentials.email); await loc.loginPassword(pg).fill(M.credentials.password); await loc.loginSubmit(pg).click(); };
+    const sair = async () => { await go(pg, M.routes.mais); await loc.maisSair(pg).click(); await pg.waitForURL(/\/login/); };
+    const cadastrar = async (passo) => { await pg.getByText('Verificação em duas etapas').first().click(); await botao('Começar').click(); const link = pg.getByRole('link', { name: 'Abrir no app Senhas' }); await link.waitFor(); if (passo) await passo(); return new URL(await link.getAttribute('href')).searchParams.get('secret'); };
+    const digita = (campo, codigo) => pg.locator(campo).pressSequentially(codigo); // com 6 números vai sozinho, sem tocar no botão
+    try {
+      await go(pg, M.routes.login); await senha(); await pg.waitForURL(/\/hoje/); await go(pg, M.routes.mais); await ver('Desligada');
+      let chave = await cadastrar(async () => { assert(!(await pg.getByAltText('QR code para o app autenticador').isVisible()), 'QR code no celular'); await digita('#codigo-2fa', '000000'); await pg.getByText('Código errado ou vencido').waitFor(); await shot(pg, 'mobile-flow-duas-etapas-ligar'); });
+      await digita('#codigo-2fa', totp(chave)); await pg.getByText('Pronto, está ligada.').waitFor(); await botao('Entendi').click(); await ver('Ligada');
+      await sair(); await senha(); await pg.locator('#codigo').waitFor(); await go(pg, '/contas'); await pg.waitForURL(/\/login/); await pg.locator('#codigo').waitFor(); // só com a senha não entra, e recarregar continua no código
+      await digita('#codigo', '000000'); await pg.getByText('Código errado ou vencido').waitFor(); await shot(pg, 'mobile-flow-duas-etapas-codigo'); await digita('#codigo', totp(chave)); await pg.waitForURL(/\/hoje/);
+      await sair(); await senha(); await botao('Perdi o acesso ao código').click(); await botao('Mandar o código por e-mail').click(); await pg.locator('#codigo-email').fill('AAAAA-AAAAA'); await loc.loginSubmit(pg).click(); await pg.getByText('Confira o e-mail').waitFor();
+      await pg.locator('#codigo-email').fill(codigoDoEmail()); await loc.loginSubmit(pg).click(); await pg.waitForURL(/\/hoje/); await go(pg, M.routes.mais); await ver('Desligada');
+      chave = await cadastrar(); await digita('#codigo-2fa', totp(chave)); await botao('Entendi').click(); await ver('Ligada');
+      await pg.getByText('Verificação em duas etapas').first().click(); await botao('Desligar').click(); await botao('Cancelar').click(); await botao('Desligar').click(); await botao('Sim, desligar').click(); await botao('Começar').waitFor(); await botao('Fechar').click(); await ver('Desligada');
+      await sair(); await senha(); await pg.waitForURL(/\/hoje/); pg._errs = pg._errs.filter((e) => !/status of (400|422)/.test(e)); noErrors(pg, 'duas etapas');
     } finally { await pg.close2(); }
   });
 
@@ -515,9 +538,11 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     const href = await loc.relatorioBaixarPdf(pg).getAttribute('href');
     const r = await ctx.get(href.startsWith('http') ? href.replace(ctx.base, '') : href);
     assert(r.status === 200 && r.text.startsWith('%PDF'), `pdf download HTTP ${r.status}`);
-    await loc.relatorioEnviarEmail(pg).click();
-    await until(async () => (await body(pg)).includes(texts.relatorioEmailErro) || /e-mail|erro|falh/i.test(lastDialog(pg)), 'readable e-mail error');
+    const cenario = (c) => fs.writeFileSync(path.join(__dirname, '..', 'logs', `cenario-${new URL(ctx.base).port}.jsonl`), JSON.stringify(c)); // ver guard.js
+    cenario({ emailFora: true });
+    try { await loc.relatorioEnviarEmail(pg).click(); await until(async () => (await body(pg)).includes(texts.relatorioEmailErro), 'readable e-mail error'); } finally { cenario({}); }
     pg._errs = pg._errs.filter((e) => !/502|status of 5/.test(e));
+    await loc.relatorioEnviarEmail(pg).click(); await until(async () => (await body(pg)).includes('Enviado pro seu e-mail.'), 'e-mail enviado');
     // second entry point: /mais lists a "Gerar relatório" per account
     await go(pg, M.routes.mais);
     await loc.maisGerarRelatorio(pg, active.name).click();

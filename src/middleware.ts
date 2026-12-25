@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { autenticador, lerCookieDeSessao, lerToken, ROTA_SEM_CODIGO } from "@/lib/acesso";
+import { emailsPermitidos } from "@/lib/quemEntra";
 import { fetchDoServidor } from "@/lib/supabase/fetchServidor";
 
 // Achado em 30/09/2026: antes, a lista abaixo era conferida com startsWith, e
@@ -14,23 +16,13 @@ const PAGINAS_PUBLICAS = new Set(["/", "/login", "/api/saude"]);
 // chave de acesso (Bearer sb_...) sozinha. São só leitura.
 const PREFIXOS_PUBLICOS = ["/api/cron/", "/api/agente/", "/api/mcp"];
 
-// O projeto do Supabase é compartilhado com outros apps (existe, por
-// exemplo, um usuário revisor do ShoppingHub), então estar logado não basta
-// — só entra quem está nessa lista. ADMIN_EMAILS (separado por vírgula) na
-// Vercel troca a lista; sem ela vale o padrão abaixo.
-function emailsPermitidos(): string[] {
-  const lista = process.env.ADMIN_EMAILS ? process.env.ADMIN_EMAILS.split(",") : ["victorfpaula@gmail.com"];
-  return lista.map((e) => e.trim().toLowerCase()).filter(Boolean);
-}
-
-
 // ---- Cache curto da conferência de login -----------------------------------
 // getUser() é uma ida ao Supabase a cada tela. Depois de uma conferência
 // bem-sucedida, guardamos um selo assinado (HMAC com uma chave que só o
 // servidor tem) por 1 hora: durante esse tempo não precisa conferir de novo.
-// O selo não vale sozinho — exige que o cookie de sessão do Supabase ainda
-// exista (sair do app apaga esse cookie e invalida tudo na hora) e que o
-// e-mail continue na lista de permitidos. Sem a chave, nada disso liga e o
+// O selo não vale sozinho — é preso ao e-mail e à sessão que estão no cookie do
+// Supabase (sair do app apaga esse cookie, e entrar de novo é outra sessão), e o
+// e-mail tem de continuar na lista de permitidos. Sem a chave, nada disso liga e o
 // comportamento é o de sempre (conferir toda vez).
 const SELO = "sb-selo";
 const SELO_SEGUNDOS = 60 * 60;
@@ -52,15 +44,11 @@ function iguais(a: string, b: string): boolean {
 
 async function seloValido(req: NextRequest): Promise<boolean> {
   try {
-    const bruto = req.cookies.get(SELO)?.value;
-    if (!bruto) return false;
-    // Só vale com a sessão do Supabase ainda presente (logout a apaga).
-    if (!req.cookies.getAll().some((c) => /^sb-.+-auth-token/.test(c.name))) return false;
-    const [email, expira, assinatura] = bruto.split("|");
-    if (!email || !expira || !assinatura) return false;
-    if (!(Number(expira) > Date.now())) return false;
-    if (!emailsPermitidos().includes(email)) return false;
-    const esperado = await assinar(`${email}|${expira}`);
+    const [expira, assinatura] = (req.cookies.get(SELO)?.value ?? "").split("|");
+    if (!assinatura || !(Number(expira) > Date.now())) return false;
+    const acesso = lerCookieDeSessao(req.cookies.getAll());
+    if (!acesso || !emailsPermitidos().includes(acesso.email)) return false;
+    const esperado = await assinar(`${acesso.email}|${acesso.sessao}|${expira}`);
     return !!esperado && iguais(esperado, assinatura);
   } catch {
     return false;
@@ -161,16 +149,21 @@ export async function middleware(req: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const autorizado = !!user?.email && emailsPermitidos().includes(user.email.toLowerCase());
+  const permitido = !!user?.email && emailsPermitidos().includes(user.email.toLowerCase());
+  // Depois do getUser(), este é o token que o Supabase acabou de aceitar (ou de renovar).
+  const acesso = permitido ? lerToken((await supabase.auth.getSession()).data.session?.access_token) : null;
+  // Com a verificação em duas etapas ligada, a senha sozinha não abre nada.
+  const faltaCodigo = permitido && !!autenticador(user) && !acesso?.comCodigo;
+  if (faltaCodigo && pathname === ROTA_SEM_CODIGO) return res;
 
-  if (!autorizado) {
+  if (!permitido || faltaCodigo) {
     // Chamadas de API (fetch do navegador) precisam de uma resposta JSON com
     // status 401, não de um redirect pra página de login em HTML — senão o
     // app trava tentando interpretar HTML como JSON e nada é salvo.
     if (pathname.startsWith("/api/")) {
       return NextResponse.json(
         { erro: "Sessão expirada. Atualize a página e faça login de novo." },
-        { status: user ? 403 : 401 }
+        { status: user && !faltaCodigo ? 403 : 401 }
       );
     }
     const loginUrl = new URL("/login", req.url);
@@ -179,10 +172,9 @@ export async function middleware(req: NextRequest) {
 
   // Conferido de verdade: guarda o selo por 1 hora.
   const expira = Date.now() + SELO_SEGUNDOS * 1000;
-  const email = user!.email!.toLowerCase();
-  const assinatura = await assinar(`${email}|${expira}`);
+  const assinatura = acesso && (await assinar(`${acesso.email}|${acesso.sessao}|${expira}`));
   if (assinatura) {
-    res.cookies.set({ name: SELO, value: `${email}|${expira}|${assinatura}`, maxAge: SELO_SEGUNDOS, path: "/", httpOnly: true, secure: true, sameSite: "lax" });
+    res.cookies.set({ name: SELO, value: `${expira}|${assinatura}`, maxAge: SELO_SEGUNDOS, path: "/", httpOnly: true, secure: true, sameSite: "lax" });
   }
 
   return res;

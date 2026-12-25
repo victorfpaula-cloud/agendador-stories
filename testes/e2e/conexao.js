@@ -2,7 +2,7 @@
 'use strict';
 // Conectar conta com o Instagram e a conferência diária da conexão, com a Meta simulada (guard.js). Uso: E2E_TOKEN=1 E2E_EMAIL=1 ./start.sh ../.. 3300 conexao && node conexao.js http://localhost:3300
 const fs = require('fs'), path = require('path');
-const { Ctx } = require('./lib/common');
+const { Ctx, cifrar } = require('./lib/common');
 const APP = process.argv[2] || 'http://localhost:3300', SUPA = process.env.SUPA_URL || 'http://localhost:54321';
 const GUARD = path.join(__dirname, 'logs', `guard-${new URL(APP).port}.jsonl`);
 const chamadas = () => (fs.existsSync(GUARD) ? fs.readFileSync(GUARD, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -50,6 +50,19 @@ let ok = 0, nok = 0;
   await caso('conferência: caiu e renova sozinha, sem incomodar', async () => {
     const [a] = await todas('token-bom'); await muda(a, { page_id: '9002', page_access_token: 'token-morto' }); const e = emails().length; eq((await cron('gerar-tudo')).json.conexoes, { conferidas: 4, renovadas: 1, caidas: 0, sem_resposta: 0 });
     const d = await conta(a.id); eq([d.page_access_token, d.conexao_erro, emails().length - e], ['token-da-pagina-2', null, 0]); sim(Date.parse(d.token_obtained_at) > Date.now() - 60000, 'data da renovação');
+  });
+  await caso('chave cifrada: conferência e telas funcionam igual e ela nunca aparece', async () => {
+    const chave = cifrar('token-bom'), [a] = await todas(chave), l = limites(); eq((await cron('gerar-tudo')).json.conexoes, { conferidas: 4, renovadas: 0, caidas: 0, sem_resposta: 0 }); eq([limites() - l, (await conta(a.id)).page_access_token], [4, chave]);
+    for (const p of ['/hoje', '/contas', `/contas/${a.id}`, `/contas/${a.id}/ajustes`, '/resultados', '/mais', '/api/contas/resumo-do-dia']) { const r = await ctx.get(p); eq(r.status, 200, p); sim(!/enc:v1:|token-bom/.test(r.text), `chave apareceu em ${p}`); }
+  });
+  await caso('chave que não abre mais (o segredo mudou): renova sozinha; sem conseguir, avisa para reconectar', async () => {
+    const [a, b] = await todas('token-bom'), velha = cifrar('token-bom', 'outro segredo qualquer, bem comprido'); await muda(a, { page_id: '9002', page_access_token: velha }); await muda(b, { page_id: '1', page_access_token: velha }); const e = emails().length;
+    eq((await cron('gerar-tudo')).json.conexoes, { conferidas: 4, renovadas: 1, caidas: 1, sem_resposta: 0 }); eq([(await conta(a.id)).page_access_token, (await conta(a.id)).conexao_erro], ['token-da-pagina-2', null]); const d = await conta(b.id); eq([d.page_access_token, /não abriu\. Reconecte/.test(d.conexao_erro)], [velha, true]); eq(emails().slice(e), [`${b.name}: a conexão com o Instagram caiu`]);
+    const t = (await ctx.get('/hoje')).text; sim(t.includes('A conexão com o Instagram caiu') && !t.includes('enc:v1:'), 'Hoje');
+  });
+  await caso('lista de páginas para conectar: vale 1 hora e depois é apagada, com as chaves', async () => {
+    const ir = async () => { const u = new URL((await ctx.get('/api/accounts/connect')).location); return u.pathname + u.search; }, idDe = (p) => p.split('pid=')[1]; const p = await ir(), velha = await ir(); await ctx.set('pending_connections', { id: idDe(velha), patch: { created_at: horas(1.1) } });
+    sim((await ctx.get(p)).text.includes('Página 101'), 'nova'); sim(!(await ctx.get(velha)).text.includes('Página 101'), 'a vencida ainda abre'); await cron('gerar-tudo'); eq((await ctx.dump('pending_connections')).map((x) => x.id), [idDe(p)], 'sobraram');
   });
   await caso('conferência: caíram duas e não dá para renovar: 1 e-mail só, aviso nas telas e no agente, e some quando volta', async () => {
     const [a, b, c] = await todas('token-bom'); await muda(a, { page_access_token: 'token-morto' }); await muda(b, { page_access_token: 'token-sem-permissao' }); const e = emails().length;

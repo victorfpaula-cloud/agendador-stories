@@ -57,7 +57,8 @@ export SUPABASE_SERVICE_ROLE_KEY=fake
 export CRON_SECRET=testsecret
 export NEXT_PUBLIC_SITE_URL="http://localhost:$PORT"
 export NEXT_TELEMETRY_DISABLED=1
-unset RESEND_API_KEY ALERT_EMAIL GOOGLE_DRIVE_CLIENT_EMAIL GOOGLE_DRIVE_PRIVATE_KEY INSTAGRAM_ACCESS_TOKEN FACEBOOK_APP_ID FACEBOOK_APP_SECRET || true
+export FACEBOOK_APP_SECRET=segredo-de-mentira-do-facebook-dos-testes # abre as chaves das contas (src/lib/chaves.ts)
+unset RESEND_API_KEY ALERT_EMAIL GOOGLE_DRIVE_CLIENT_EMAIL GOOGLE_DRIVE_PRIVATE_KEY INSTAGRAM_ACCESS_TOKEN FACEBOOK_APP_ID || true
 # E2E_EMAIL=1: liga o envio com chave falsa; o guard bloqueia e registra a tentativa (dá pra contar os avisos)
 if [ "${E2E_EMAIL:-0}" = 1 ]; then export RESEND_API_KEY=falsa ALERT_EMAIL=teste@example.com; fi
 if [ "${E2E_TOKEN:-0}" = 1 ]; then export INSTAGRAM_ACCESS_TOKEN=token-falso; fi

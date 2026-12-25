@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 // Fake JWT helpers + the exact session cookie format @supabase/ssr 0.5.x reads/writes.
 const b64u = (s) => Buffer.from(s).toString('base64url');
 
@@ -16,28 +17,39 @@ function userFor(email) {
   };
 }
 
-function makeJwt(email, ttlSec = 3600 * 24 * 365) {
+function makeJwt(email, ttlSec = 3600 * 24 * 365, { sid, aal = 'aal1' } = {}) {
   const u = userFor(email);
   const now = Math.floor(Date.now() / 1000);
-  const payload = { aud: 'authenticated', exp: now + ttlSec, iat: now, sub: u.id, email, role: 'authenticated', session_id: 'sess-' + u.id };
+  const payload = { aud: 'authenticated', exp: now + ttlSec, iat: now, sub: u.id, email, role: 'authenticated', aal, session_id: sid || 'sess-' + u.id };
   return `${b64u(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64u(JSON.stringify(payload))}.fakesignature`;
 }
 
 function decodeJwt(tok) {
   try {
-    const [, p] = tok.split('.');
+    const [, p, assinatura] = tok.split('.');
+    if (assinatura !== 'fakesignature') return null; // o Supabase recusa token que não foi ele que assinou
     const payload = JSON.parse(Buffer.from(p, 'base64url').toString());
     if (payload.exp && payload.exp < Date.now() / 1000) return null;
     return payload;
   } catch { return null; }
 }
 
-function makeSession(email, ttlSec = 3600 * 24 * 365) {
-  const access = makeJwt(email, ttlSec);
+function makeSession(email, ttlSec = 3600 * 24 * 365, { sid, aal, user } = {}) {
+  const access = makeJwt(email, ttlSec, { sid, aal });
   return {
     access_token: access, token_type: 'bearer', expires_in: ttlSec, expires_at: Math.floor(Date.now() / 1000) + ttlSec,
-    refresh_token: 'refresh-' + Buffer.from(email).toString('base64url'), user: userFor(email),
+    refresh_token: 'refresh-' + b64u(JSON.stringify({ email, sid })), user: user || userFor(email),
   };
+}
+
+// Código de 6 números do autenticador (RFC 6238), para o simulador e para os testes.
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const novaChave = () => Array.from(crypto.randomBytes(32), (b) => BASE32[b % 32]).join('');
+function totp(chave, ms = Date.now()) {
+  const bits = [...chave].map((c) => BASE32.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const passo = Buffer.alloc(8); passo.writeBigUInt64BE(BigInt(Math.floor(ms / 30000)));
+  const h = crypto.createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(passo).digest(), o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 
 // @supabase/ssr: cookie name is `sb-<first label of supabase host>-auth-token`; value is "base64-" + base64url(JSON session)
@@ -45,4 +57,4 @@ function makeSession(email, ttlSec = 3600 * 24 * 365) {
 function cookieName(supabaseUrl) { return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`; }
 function cookieValue(session) { return 'base64-' + b64u(JSON.stringify(session)); }
 
-module.exports = { ADMIN_EMAIL, OTHER_EMAIL, PASSWORD, userFor, makeJwt, decodeJwt, makeSession, cookieName, cookieValue };
+module.exports = { ADMIN_EMAIL, OTHER_EMAIL, PASSWORD, userFor, makeJwt, decodeJwt, makeSession, cookieName, cookieValue, novaChave, totp };

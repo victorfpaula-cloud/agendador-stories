@@ -1,4 +1,5 @@
 import type { PendingConnectionPage } from "@/types/database";
+import { abrirChave, ChaveNaoAbre } from "@/lib/chaves";
 
 // Funções de integração com a Graph API do Meta (Facebook Login for Business +
 // Instagram Content Publishing). Documentação oficial:
@@ -14,8 +15,10 @@ class MetaApiError extends Error {
   }
 }
 
-async function graphFetch(path: string, params: Record<string, string>, method: "GET" | "POST" = "GET", limiteMs?: number) {
+async function graphFetch(path: string, campos: Record<string, string>, method: "GET" | "POST" = "GET", limiteMs?: number) {
   const url = new URL(`${GRAPH_BASE}${path}`);
+  // As chaves das contas vêm cifradas do banco e só são abertas aqui.
+  const params = campos.access_token ? { ...campos, access_token: abrirChave(campos.access_token) } : campos;
 
   let body: URLSearchParams | undefined;
   if (method === "GET") {
@@ -107,6 +110,7 @@ const LIMITE_CONFERENCIA_MS = 8_000;
 
 function estadoPeloErro(err: unknown): EstadoDoAcesso {
   const motivo = err instanceof Error ? err.message : "Erro desconhecido";
+  if (err instanceof ChaveNaoAbre) return { estado: "caiu", motivo };
   const { code, error_subcode: sub } = ((err as MetaApiError)?.details ?? {}) as { code?: number; error_subcode?: number };
   // 190/102 = acesso expirado; 10 e 200-299 = sem permissão; 100/33 = a conta não aparece mais para este acesso.
   const caiu = code === 190 || code === 102 || code === 10 || (code !== undefined && code >= 200 && code <= 299) || (code === 100 && sub === 33);
@@ -624,7 +628,7 @@ export async function publicarStoryNaPagina({ pageId, pageAccessToken, mediaUrl,
 
   const envio = await fetch(inicio.upload_url as string, {
     method: "POST",
-    headers: { Authorization: `OAuth ${pageAccessToken}`, file_url: mediaUrl },
+    headers: { Authorization: `OAuth ${abrirChave(pageAccessToken)}`, file_url: mediaUrl },
     cache: "no-store",
   });
   const envioJson = await envio.json().catch(() => null);

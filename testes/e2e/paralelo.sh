@@ -5,13 +5,13 @@
 #   SKIP_BUILD=1 ./paralelo.sh ...    reaproveita o último build
 #   E2E_HORA=23:58 ./paralelo.sh ...  como se fosse essa hora em São Paulo (só os grupos sem navegador)
 #   ./paralelo.sh abrir               build + deixa uma cópia aberta em localhost:3300 (banco falso em 54321) para olhar; ./stop.sh fecha
-# Grupos: api, robustez, muse, conexao (sem navegador) e celular, computador, toque, fluxos1, fluxos2 (Playwright).
+# Grupos: api, robustez, muse, conexao, acesso (sem navegador) e celular, computador, toque, fluxos1, fluxos2 (Playwright).
 # Nada sai da máquina (guard.js) e o código testado é uma cópia em .paralelo/base: o projeto não é tocado.
 set -uo pipefail
 E2E="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export REPO_DIR="${REPO_DIR:-$(cd "$E2E/../.." && pwd)}"
 AREA="$E2E/.paralelo"; BASE="$AREA/base"
-SEM_NAVEGADOR=(api robustez muse conexao); COM_NAVEGADOR=(celular computador toque fluxos1 fluxos2)
+SEM_NAVEGADOR=(api robustez muse conexao acesso); COM_NAVEGADOR=(celular computador toque fluxos1 fluxos2)
 if [ $# -gt 0 ]; then GRUPOS=("$@"); else GRUPOS=("${SEM_NAVEGADOR[@]}" "${COM_NAVEGADOR[@]}"); fi
 # Portas da base: cada cópia troca só o último algarismo, então o texto gravado no build não muda de tamanho.
 APP0=3390; SUPA0=54390
@@ -44,7 +44,7 @@ comando() { # grupo porta-do-app porta-do-banco
     computador) node run.js "$url" --supa "$supa" --label "redesign-computador" --suite ui --only smoke --tela desktop ;;
     fluxos1) node run.js "$url" --supa "$supa" --label "redesign-fluxos1" --suite ui --only flow --parte 1/2 ;;
     fluxos2) node run.js "$url" --supa "$supa" --label "redesign-fluxos2" --suite ui --only flow --parte 2/2 ;;
-    robustez | muse | conexao | toque) SUPA_URL="$supa" node "$1.js" "$url" ;;
+    robustez | muse | conexao | acesso | toque) SUPA_URL="$supa" node "$1.js" "$url" ;;
     *) echo "grupo desconhecido: $1"; return 2 ;;
   esac
 }
@@ -61,6 +61,7 @@ rodar() { # grupo n
   copiar "$dir" $app $supa
   [ "$g" = robustez ] && email=1 && drive=1
   [ "$g" = conexao ] && token=1 && email=1
+  case "$g" in acesso | fluxos*) email=1 ;; esac
   if SKIP_BUILD=1 SUPA_PORT=$supa E2E_EMAIL=$email E2E_TOKEN=$token E2E_DRIVE=$drive "$E2E/start.sh" "$dir" $app "$g"; then
     (cd "$E2E" && NODE_PATH="${NODE_PATH:-/usr/local/lib/node_modules_global}" comando "$g" $app $supa); cod=$?
   else cod=1; fi

@@ -4,8 +4,8 @@
 const fs = require('fs');
 const LOG = process.env.E2E_GUARD_LOG;
 const LOCAL = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);
-function record(kind, host, url) {
-  try { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ t: Date.now(), kind, host, url: String(url).slice(0, 200) }) + '\n'); } catch {}
+function record(kind, host, url, texto) {
+  try { if (LOG) fs.appendFileSync(LOG, JSON.stringify({ t: Date.now(), kind, host, url: String(url).slice(0, 200), texto }) + '\n'); } catch {}
 }
 const origFetch = globalThis.fetch;
 if (origFetch) {
@@ -44,7 +44,7 @@ function respostaFalsa(url, init) {
     if (cenario().emailFora) return Response.json({ message: 'fora do ar' }, { status: 500 });
     // Igual ao Resend: mesma Idempotency-Key em 24 h não vira outro e-mail.
     const chave = init.headers['Idempotency-Key'], repetido = !!chave && chavesDeEmail.has(chave); if (chave) chavesDeEmail.add(chave);
-    record(repetido ? 'repetido' : 'email', repetido ? 'resend (repetido)' : u.hostname, JSON.parse(init.body).subject); return Response.json({ id: 'falso' });
+    const { subject, text } = JSON.parse(init.body); record(repetido ? 'repetido' : 'email', repetido ? 'resend (repetido)' : u.hostname, subject, text); return Response.json({ id: 'falso' });
   }
   if (u.hostname === 'graph.facebook.com' && u.pathname.endsWith('/content_publishing_limit')) {
     const t = u.searchParams.get('access_token'); record('limite', u.hostname, u.pathname);
@@ -61,6 +61,11 @@ function respostaFalsa(url, init) {
   }
   // Publicar de mentira: só para conta cujo token é "token-publica".
   const corpo = u.hostname === 'graph.facebook.com' && init && init.body ? new URLSearchParams(String(init.body)) : null;
+  if (corpo && corpo.get('access_token') === 'token-publica' && u.pathname.endsWith('/video_stories')) {
+    const comeco = corpo.get('upload_phase') === 'start'; record(comeco ? 'fb-video-comeco' : 'fb-video-fim', u.hostname, u.pathname);
+    return Response.json(comeco ? { video_id: 'video-1', upload_url: 'https://rupload.facebook.com/video-upload/video-1' } : { success: true, post_id: 'story-fb-1' });
+  }
+  if (u.hostname === 'rupload.facebook.com') { const certo = init.headers.Authorization === 'OAuth token-publica'; record(certo ? 'fb-video-envio' : 'fb-video-recusado', u.hostname, init.headers.file_url); return Response.json(certo ? { success: true } : { debug_info: { message: 'Invalid OAuth access token' } }, { status: certo ? 200 : 400 }); }
   if (corpo && corpo.get('access_token') === 'token-publica') {
     const publicou = u.pathname.endsWith('/media_publish'); record(publicou ? 'publicou' : 'container', u.hostname, `${u.pathname} ${corpo.get('image_url') || corpo.get('video_url') || corpo.get('children') || corpo.get('creation_id') || ''}`);
     return Response.json({ id: `${publicou ? 'publicado' : 'container'}-${Math.random().toString(36).slice(2)}` });

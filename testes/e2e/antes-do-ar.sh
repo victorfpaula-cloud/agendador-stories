@@ -6,7 +6,7 @@
 # Emergência: "[pular testes]" na PRIMEIRA linha da mensagem do commit (no resto do texto não vale) ou PULAR_TESTES=1 nas variáveis da Vercel.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
-GRUPOS=(api robustez muse conexao)
+GRUPOS=(api robustez muse conexao acesso)
 
 titulo="${VERCEL_GIT_COMMIT_MESSAGE:-}"; titulo="${titulo%%$'\n'*}"
 case "$titulo" in *"[pular testes]"*) PULAR_TESTES=1 ;; esac

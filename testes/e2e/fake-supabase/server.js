@@ -29,6 +29,7 @@ async function loadFixtures() {
     objects.set(`${o.bucket}/${o.path}`, { bytes: o.bytes, mimetype: o.mimetype, created_at: t, updated_at: t, id: crypto.randomUUID() });
   }
   signedTokens = new Map();
+  fatores = []; desafios = new Map(); niveis = new Map(); derrubadas = new Set();
   log.length = 0; pgErrors.length = 0; falhas = [];
 }
 
@@ -61,29 +62,72 @@ function bearer(req) { const m = /^Bearer (.+)$/.exec(req.headers.authorization 
 const parsePrefer = (h) => Object.fromEntries(String(h || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => { const [k, ...v] = s.split('='); return [k, v.join('=') || true]; }));
 
 // ---------------------------------------------------------------- auth
+// Verificação em duas etapas com as respostas do Supabase de verdade (copiadas dele em 25/12/2026).
+let fatores = [], desafios = new Map(); // autenticadores; desafio -> autenticador
+let niveis = new Map(), derrubadas = new Set(); // sessão -> { uid, aal }; sessões encerradas pelo servidor
+const usuario = (email) => { const u0 = auth.userFor(email), f = fatores.filter((x) => x.uid === u0.id).map(({ uid, chave, ...x }) => x); return f.length ? { ...u0, factors: f } : u0; };
+const abrirSessao = (email, sid, aal) => { niveis.set(sid, { uid: auth.userFor(email).id, aal }); return auth.makeSession(email, 3600, { sid, aal, user: usuario(email) }); };
+const derrubar = (uid, quais) => { for (const [sid, s] of [...niveis, ['sess-' + uid, { uid, aal: 'aal1' }]]) if (s.uid === uid && quais(sid, s)) derrubadas.add(sid); };
+
+function duasEtapas(req, res, p, body) {
+  const erro = (code, error_code, msg) => send(res, code, { code, error_code, msg });
+  const j = body.length ? JSON.parse(body.toString()) : {}, admin = /^\/admin\/users\/([^/]+)\/factors\/([^/]+)$/.exec(p);
+  if (admin) { const f = fatores.find((x) => x.id === admin[2] && x.uid === admin[1]); if (!f || req.method !== 'DELETE') return erro(404, 'mfa_factor_not_found', 'Factor not found'); fatores = fatores.filter((x) => x !== f); return send(res, 200, { id: f.id }); }
+  const pl = auth.decodeJwt(bearer(req) || ''); if (!pl || derrubadas.has(pl.session_id)) return erro(403, 'session_not_found', 'Session from session_id claim in JWT does not exist');
+  const [, , id, acao] = p.split('/'), f = fatores.find((x) => x.id === id && x.uid === pl.sub), agora = new Date().toISOString();
+  if (!id && req.method === 'POST') {
+    if (fatores.some((x) => x.uid === pl.sub && x.friendly_name === (j.friendly_name || ''))) return erro(422, 'mfa_factor_name_conflict', 'A factor with the friendly name "" for this user already exists');
+    const novo = { id: crypto.randomUUID(), uid: pl.sub, chave: auth.novaChave(), created_at: agora, updated_at: agora, status: 'unverified', friendly_name: j.friendly_name || '', factor_type: 'totp', phone: '', last_challenged_at: null }; fatores.push(novo);
+    const emissor = encodeURIComponent(j.issuer || 'localhost');
+    return send(res, 200, { id: novo.id, type: 'totp', friendly_name: novo.friendly_name, totp: { qr_code: '<svg width="219" height="219" xmlns="http://www.w3.org/2000/svg"><rect x="20" y="20" width="60" height="60" style="fill:black;stroke:none" /></svg>', secret: novo.chave, uri: `otpauth://totp/${emissor}:${pl.email}?algorithm=SHA1&digits=6&issuer=${emissor}&period=30&secret=${novo.chave}` } });
+  }
+  if (!f) return erro(404, 'mfa_factor_not_found', 'Factor not found');
+  if (acao === 'challenge') { const d = crypto.randomUUID(); desafios.set(d, f.id); return send(res, 200, { id: d, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 }); }
+  if (acao === 'verify') {
+    if (desafios.get(j.challenge_id) !== f.id) return erro(422, 'mfa_challenge_expired', 'MFA challenge has expired, verify against another challenge or create a new challenge.');
+    if (![-1, 0, 1].some((k) => auth.totp(f.chave, Date.now() + k * 30000) === j.code)) return erro(422, 'mfa_verification_failed', 'Invalid TOTP code entered');
+    f.status = 'verified'; desafios.delete(j.challenge_id);
+    derrubar(pl.sub, (sid, s) => sid !== pl.session_id && s.aal === 'aal1'); // é assim no Supabase: quem só deu a senha cai
+    return send(res, 200, abrirSessao(pl.email, pl.session_id, 'aal2'));
+  }
+  if (!acao && req.method === 'DELETE') {
+    if (f.status === 'verified' && pl.aal !== 'aal2') return erro(422, 'insufficient_aal', 'AAL2 required to unenroll verified factor');
+    fatores = fatores.filter((x) => x !== f); for (const s of niveis.values()) if (s.uid === pl.sub) s.aal = 'aal1';
+    return send(res, 200, { id: f.id });
+  }
+  return erro(404, 'not_found', 'fake-supabase: mfa route not implemented: ' + p);
+}
+
 function authRoute(req, res, u, body) {
   const p = u.pathname.replace('/auth/v1', '');
+  if (/^\/(admin\/users\/[^/]+\/)?factors(\/|$)/.test(p)) return duasEtapas(req, res, p, body);
   if (p === '/user' && req.method === 'GET') {
     const tok = bearer(req);
     const pl = tok && auth.decodeJwt(tok);
     if (!pl) return send(res, 401, { code: 401, error_code: 'bad_jwt', msg: 'invalid JWT: unable to parse or verify signature' });
-    return send(res, 200, auth.userFor(pl.email));
+    if (derrubadas.has(pl.session_id)) return send(res, 403, { code: 403, error_code: 'session_not_found', msg: 'Session from session_id claim in JWT does not exist' });
+    return send(res, 200, usuario(pl.email));
   }
   if (p === '/token' && req.method === 'POST') {
     const grant = u.searchParams.get('grant_type');
     const j = body.length ? JSON.parse(body.toString()) : {};
     if (grant === 'password') {
-      if ((j.email === auth.ADMIN_EMAIL || j.email === auth.OTHER_EMAIL) && j.password === auth.PASSWORD) return send(res, 200, auth.makeSession(j.email, 3600));
+      if ((j.email === auth.ADMIN_EMAIL || j.email === auth.OTHER_EMAIL) && j.password === auth.PASSWORD) return send(res, 200, abrirSessao(j.email, crypto.randomUUID(), 'aal1'));
       return send(res, 400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials', error: 'invalid_grant', error_description: 'Invalid login credentials' });
     }
     if (grant === 'refresh_token') {
       const m = /^refresh-(.+)$/.exec(j.refresh_token || '');
-      if (!m) return send(res, 400, { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' });
-      return send(res, 200, auth.makeSession(Buffer.from(m[1], 'base64url').toString(), 3600));
+      let s = null; try { s = JSON.parse(Buffer.from(m[1], 'base64url').toString()); } catch { /* token qualquer */ }
+      if (!s || derrubadas.has(s.sid || 'sess-' + auth.userFor(s.email).id)) return send(res, 400, { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' });
+      return send(res, 200, s.sid ? abrirSessao(s.email, s.sid, niveis.get(s.sid)?.aal || 'aal1') : auth.makeSession(s.email, 3600));
     }
     return send(res, 400, { code: 400, msg: 'unsupported grant_type' });
   }
-  if (p === '/logout') return send(res, 204, null);
+  if (p === '/logout') {
+    const pl = auth.decodeJwt(bearer(req) || ''), todas = (u.searchParams.get('scope') || 'global') === 'global';
+    if (pl) { derrubadas.add(pl.session_id); if (todas) derrubar(pl.sub, () => true); }
+    return send(res, 204, null);
+  }
   if (p === '/settings') return send(res, 200, { external: {}, disable_signup: true, mailer_autoconfirm: true });
   if (p.startsWith('/.well-known/jwks.json')) return send(res, 200, { keys: [] });
   return send(res, 404, { code: 404, msg: 'fake-supabase: auth route not implemented: ' + p });
@@ -324,6 +368,7 @@ async function adminRoute(req, res, u, body) {
     if (j.row) { const r = engine.buildRow(t, j.row); engine.db[t].push(r); return send(res, 200, r); }
     const r = engine.db[t].find((x) => x[j.chave || 'id'] === j.id); if (!r) return send(res, 404, {}); Object.assign(r, j.patch); return send(res, 200, r);
   }
+  if (p === '/fator') { fatores.push({ id: crypto.randomUUID(), friendly_name: '', ...JSON.parse(body.toString()) }); return send(res, 200, { ok: true }); }
   if (p === '/log') { const since = Number(u.searchParams.get('since') || 0); return send(res, 200, log.filter((l) => l.seq > since)); }
   if (p === '/errors') { const since = Number(u.searchParams.get('since') || 0); return send(res, 200, pgErrors.filter((e) => e.t > since)); }
   if (p.startsWith('/dump/')) { const t = p.slice(6); return engine.db[t] ? send(res, 200, engine.db[t]) : send(res, 404, { erro: 'unknown table' }); }

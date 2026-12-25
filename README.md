@@ -107,7 +107,9 @@ publicações estão rodando, e avisam por e-mail quando param.
 
 ## Passo 7 — Usar
 
-1. Acesse o site, faça login.
+1. Acesse o site, faça login. Pra pedir também um código do celular na hora de entrar:
+   **Mais → Seu acesso → Verificação em duas etapas**. Se perder o celular, a própria tela de
+   login manda um código pro e-mail dos avisos (`ALERT_EMAIL`).
 2. Clique em **Adicionar conta** → entre com o Facebook → escolha a Página do cliente
    (ex: Único Sushi Bar) → Conectar.
 3. Clique na conta → aparecem os 7 dias da semana, cada um com 5 campos de horário +

@@ -39,7 +39,7 @@ module.exports = {
     { key: 'hoje', once: true, route: () => '/hoje', expect: () => ['Hoje', 'Próximo a sair', 'Novo post', 'Story Weather', 'Reconectar', 'Precisa de você', 'Linha do dia', 'publicados', 'agendados', 'com erro', 'Contas', 'Resultados', 'Mais'] },
     { key: 'resultados', once: true, route: () => '/resultados', expect: () => ['Resultados', 'postados no mês', 'com erro'] },
     { key: 'calendario', once: true, route: () => '/calendario', expect: () => ['Calendário', 'Story Engine', 'Semana fixa', 'Publicado'] },
-    { key: 'mais', once: true, route: () => '/mais', expect: (a, all) => ['Mais', 'Relatórios', 'Gerar relatório', 'Conectar uma conta', 'Ver todas as contas', 'Sessão', 'Sair', ...all.map((x) => x.name)] },
+    { key: 'mais', once: true, route: () => '/mais', expect: (a, all) => ['Mais', 'Relatórios', 'Gerar relatório', 'Conectar uma conta', 'Ver todas as contas', 'Seu acesso', 'Verificação em duas etapas', 'Desligada', 'Sair', ...all.map((x) => x.name)] },
     { key: 'contas', once: true, route: () => '/contas', expect: (a, all) => ['Contas', 'Adicionar conta', 'Ativa', 'Pausada', ...all.map((x) => x.name)] },
     { key: 'conta-resumo', route: (a) => `/contas/${a.id}`, expect: (a) => [a.name, 'Resumo', 'Stories', 'Feed', 'Ajustes', 'Novo post', 'Novo Story', 'Hoje nesta conta'] },
     { key: 'ajustes', route: (a) => `/contas/${a.id}/ajustes`, expect: (a) => [a.name, 'Publicar também no Facebook', 'Stories também no Facebook', 'Feed e Reels também no Facebook', 'Dias fechados', 'Marcar dia fechado', 'Relatório de publicações', 'Gerar relatório', 'Reconectar Instagram', 'Fazer login no Instagram de novo', a.active ? 'Pausar conta' : 'Retomar conta', 'Excluir conta'] },
