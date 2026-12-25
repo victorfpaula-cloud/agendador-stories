@@ -1,4 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { abrirChave, chaveAbre, cifrarChave } from "@/lib/chaves";
 import { apagarConexoesVencidas } from "@/lib/conexaoPendente";
 import { agoraEmSaoPaulo } from "@/lib/days";
 import { enviarEmail } from "@/lib/email";
@@ -17,7 +18,7 @@ const LIMITE_PAGINAS_MS = 10_000;
 const AVISAR_ANTES_MS = 10 * 86_400_000;
 const ACESSO_GERAL = "Acesso geral ao Instagram"; // linha em motor_saude
 
-type Conta = { id: string; name: string; page_id: string; ig_user_id: string; page_access_token: string; token_obtained_at: string; conexao_verificada_em: string | null; conexao_erro: string | null; conexao_avisada_em: string | null };
+type Conta = { id: string; name: string; is_active: boolean; page_id: string; ig_user_id: string; page_access_token: string; token_obtained_at: string; conexao_verificada_em: string | null; conexao_erro: string | null; conexao_avisada_em: string | null };
 
 // Campos de uma conexão nova: apaga o aviso da queda anterior e pede para conferir na
 // próxima rodada.
@@ -35,7 +36,7 @@ export async function renovarConexao(admin: Admin, conta: { id: string; page_id:
     if (!pagina) return { ok: false, status: 404, erro: "Essa Página não aparece pro token configurado. Gere o token de novo marcando essa Página." };
     const { error } = await admin
       .from("accounts")
-      .update({ page_access_token: pagina.access_token, token_obtained_at: new Date().toISOString(), ...CONEXAO_NOVA })
+      .update({ page_access_token: cifrarChave(pagina.access_token), token_obtained_at: new Date().toISOString(), ...CONEXAO_NOVA })
       .eq("id", conta.id);
     return error ? { ok: false, status: 500, erro: error.message } : { ok: true, token: pagina.access_token };
   } catch (err) {
@@ -50,18 +51,30 @@ function desdeQuando(): number {
   return horaMinuto >= HORA_DA_CONFERENCIA ? hoje : hoje - 86_400_000;
 }
 
+// Chave ainda em texto puro no banco: cifra. Só troca depois de provar que abre de volta, e
+// só se a conta não foi reconectada nesse meio-tempo.
+async function cifrarSoltas(admin: Admin, contas: Conta[]) {
+  for (const c of contas) {
+    const cifrada = cifrarChave(c.page_access_token);
+    if (cifrada === c.page_access_token || abrirChave(cifrada) !== c.page_access_token) continue;
+    await admin.from("accounts").update({ page_access_token: cifrada }).eq("id", c.id).eq("token_obtained_at", c.token_obtained_at);
+  }
+}
+
 export async function conferirConexoes(admin: Admin) {
   const inicio = Date.now();
   const desde = desdeQuando();
   const { data, error } = await admin
     .from("accounts")
-    .select("id, name, page_id, ig_user_id, page_access_token, token_obtained_at, conexao_verificada_em, conexao_erro, conexao_avisada_em")
-    .eq("is_active", true);
+    .select("id, name, is_active, page_id, ig_user_id, page_access_token, token_obtained_at, conexao_verificada_em, conexao_erro, conexao_avisada_em");
   if (error) return { erro: error.message };
+  const contas = (data ?? []) as Conta[];
   await apagarConexoesVencidas(admin);
+  await cifrarSoltas(admin, contas);
 
-  // Quem está com a conexão caída é conferido em toda rodada: o aviso some assim que volta.
-  const devidas = ((data ?? []) as Conta[]).filter((c) => c.conexao_erro || !c.conexao_verificada_em || Date.parse(c.conexao_verificada_em) < desde);
+  // Conexão caída, ou chave que não abre mais, é conferida em toda rodada: volta sozinha
+  // assim que der, e o aviso some.
+  const devidas = contas.filter((c) => c.is_active && (c.conexao_erro || !c.conexao_verificada_em || Date.parse(c.conexao_verificada_em) < desde || !chaveAbre(c.page_access_token)));
 
   let paginas: ReturnType<typeof listarPaginasGerenciadas> | undefined;
   const total = { conferidas: 0, renovadas: 0, caidas: 0, sem_resposta: 0 };
@@ -91,7 +104,7 @@ export async function conferirConexoes(admin: Admin) {
         conexao_verificada_em: agora,
         conexao_erro: acesso.estado === "caiu" ? acesso.motivo.slice(0, 500) : null,
         ...(acesso.estado === "ok" ? { conexao_avisada_em: null } : {}),
-        ...(novo ? { page_access_token: novo, token_obtained_at: agora } : {}),
+        ...(novo ? { page_access_token: cifrarChave(novo), token_obtained_at: agora } : {}),
       })
       .eq("id", conta.id)
       .eq("token_obtained_at", conta.token_obtained_at) // reconectada enquanto conferia: não vale

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { atualizarAvatarDaConta } from "@/lib/avatarConta";
+import { cifrarChave } from "@/lib/chaves";
 import { CONEXAO_NOVA } from "@/lib/conexao";
 import { lerConexaoPendente } from "@/lib/conexaoPendente";
 
@@ -30,7 +31,7 @@ export async function conectarPagina(formData: FormData) {
       page_id: pagina!.page_id,
       ig_user_id: pagina!.ig_user_id,
       ig_username: pagina!.ig_username,
-      page_access_token: pagina!.page_access_token,
+      page_access_token: cifrarChave(pagina!.page_access_token),
       token_obtained_at: new Date().toISOString(),
       ...CONEXAO_NOVA,
       is_active: true,

@@ -49,3 +49,12 @@ export function abrirChave(chave: string): string {
     throw new ChaveNaoAbre();
   }
 }
+
+export function chaveAbre(chave: string): boolean {
+  try {
+    abrirChave(chave);
+    return true;
+  } catch {
+    return false;
+  }
+}

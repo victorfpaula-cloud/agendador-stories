@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { cifrarChave } from "@/lib/chaves";
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { PendingConnectionPage } from "@/types/database";
 
@@ -11,7 +12,8 @@ const vencimento = () => new Date(Date.now() - VALIDADE_MS).toISOString();
 // qual conectar, por no máximo 1 hora. Devolve o caminho da tela de escolha.
 export async function guardarConexaoPendente(admin: Admin, paginas: PendingConnectionPage[]): Promise<string> {
   const id = randomUUID();
-  const { error } = await admin.from("pending_connections").insert({ id, payload: paginas });
+  const payload = paginas.map((p) => ({ ...p, page_access_token: cifrarChave(p.page_access_token) }));
+  const { error } = await admin.from("pending_connections").insert({ id, payload });
   if (error) throw new Error(`Não consegui guardar a lista de contas: ${error.message}`);
   await apagarConexoesVencidas(admin);
   return `/contas/conectar?pid=${id}`;

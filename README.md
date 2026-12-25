@@ -134,6 +134,9 @@ Cada envio pro GitHub é testado sozinho, com banco falso e sem publicar nada:
 Pra rodar aqui: `testes/e2e/paralelo.sh`. Emergência: `[pular testes]` na primeira
 linha da mensagem do commit. Pra voltar na hora à versão anterior: Vercel → Deployments → ⋯ → **Instant Rollback**.
 
+> Não volte pra uma versão anterior a 25/12/2026 9h28 (commit `02b9068`): antes dela o app
+> não sabe abrir as chaves cifradas do banco, e nada publica.
+
 ---
 
 ## Limitações e decisões conscientes deste MVP
@@ -153,6 +156,9 @@ linha da mensagem do commit. Pra voltar na hora à versão anterior: Vercel → 
   navegador), consegue ler ou escrever. O bucket de mídia é público pra LEITURA (a API do
   Instagram precisa baixar o arquivo por URL), mas só o backend consegue enviar arquivos
   pra ele.
+- **Chaves das contas**: ficam cifradas no banco (`src/lib/chaves.ts`), e quem abre é o
+  `FACEBOOK_APP_SECRET`, que só existe na Vercel. Se ele mudar, as chaves guardadas não abrem
+  mais: em até 30 minutos o app pega chaves novas sozinho, com o `INSTAGRAM_ACCESS_TOKEN`.
 
 ## Se algo der erro
 
