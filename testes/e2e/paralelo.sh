@@ -49,11 +49,11 @@ copiar() { # pasta porta-do-app porta-do-banco
 }
 
 rodar() { # grupo n
-  local g=$1 n=$2 app=$((APP0 + n)) supa=$((SUPA0 + n)) dir="$AREA/$1" t=$(date +%s) email=0 token=0 cod
+  local g=$1 n=$2 app=$((APP0 + n)) supa=$((SUPA0 + n)) dir="$AREA/$1" t=$(date +%s) email=0 token=0 drive=0 cod
   copiar "$dir" $app $supa
-  [ "$g" = robustez ] && email=1
-  [ "$g" = conexao ] && token=1
-  if SKIP_BUILD=1 SUPA_PORT=$supa E2E_EMAIL=$email E2E_TOKEN=$token "$E2E/start.sh" "$dir" $app "$g"; then
+  [ "$g" = robustez ] && email=1 && drive=1
+  [ "$g" = conexao ] && token=1 && email=1
+  if SKIP_BUILD=1 SUPA_PORT=$supa E2E_EMAIL=$email E2E_TOKEN=$token E2E_DRIVE=$drive "$E2E/start.sh" "$dir" $app "$g"; then
     (cd "$E2E" && NODE_PATH="${NODE_PATH:-/usr/local/lib/node_modules_global}" comando "$g" $app $supa); cod=$?
   else cod=1; fi
   "$E2E/stop.sh" $app $supa

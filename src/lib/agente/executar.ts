@@ -41,9 +41,10 @@ export const LOTE = {
 
 // midia: {link} => baixa e guarda; devolve o que foi guardado para limpar se a ação falhar.
 async function guardarLinks(admin: Admin, nome: string, args: Args): Promise<{ args: Args; guardados: { bucket: string; path: string }[] }> {
-  const bucket = nome === "criar_post_feed" ? "feed-media" : "story-media";
+  const doFeed = nome === "criar_post_feed" || nome === "editar_post_feed";
+  const bucket = doFeed ? "feed-media" : "story-media";
   const dono = [args.conta_id, args.categoria_id, args.slot_id, Array.isArray(args.conta_ids) ? args.conta_ids[0] : null].find((v) => ehId(v)) ?? "geral";
-  const pasta = `${nome === "criar_post_feed" ? "feed" : nome.includes("story_engine") ? "ciclo" : nome.includes("weather") ? "weather" : nome.includes("semana") ? "semana" : "unico"}/${dono}`;
+  const pasta = `${doFeed ? "feed" : nome.includes("story_engine") ? "ciclo" : nome.includes("weather") ? "weather" : nome.includes("semana") ? "semana" : "unico"}/${dono}`;
   const guardados: { bucket: string; path: string }[] = [];
   const um = async (m: unknown) => {
     const o = (m && typeof m === "object" ? m : {}) as Args;
@@ -81,12 +82,15 @@ async function limpar(admin: Admin, guardados: { bucket: string; path: string }[
 // Editar post do Feed mandando só o que muda: o resto vem do post atual.
 async function completarPostFeed(admin: Admin, args: Args): Promise<Args> {
   if (!ehId(args.post_id)) throw new ErroDeUso("Id inválido.");
-  const { data, error } = await admin.from("feed_posts").select("caption, scheduled_at, colaboradores, feed_post_accounts(account_id)").eq("id", args.post_id).maybeSingle();
+  const { data, error } = await admin.from("feed_posts").select("status, caption, scheduled_at, colaboradores, feed_post_accounts(account_id)").eq("id", args.post_id).maybeSingle();
   if (error) throw new ErroDeUso("Não consegui ler o post agora. Tente de novo.");
   if (!data) throw new ErroDeUso("Post não encontrado (veja ver_posts_feed).");
-  const p = data as { caption: string | null; scheduled_at: string; colaboradores: string[] | null; feed_post_accounts: { account_id: string }[] };
+  const p = data as { status: string; caption: string | null; scheduled_at: string; colaboradores: string[] | null; feed_post_accounts: { account_id: string }[] };
+  if (p.status === "error" && !args.data_hora && args.publicar_agora !== true) {
+    throw new ErroDeUso("Esse post deu erro e já passou do horário. Informe data_hora (no futuro) ou publicar_agora=true.");
+  }
   return {
-    post_id: args.post_id,
+    ...args,
     legenda: args.legenda ?? p.caption ?? "",
     data_hora: args.data_hora ?? new Date(p.scheduled_at).toISOString(),
     colaboradores: args.colaboradores ?? p.colaboradores ?? [],

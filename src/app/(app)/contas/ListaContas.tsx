@@ -126,7 +126,7 @@ export default function ListaContas({
               <p className="break-words font-semibold leading-tight text-ink group-hover:text-brand-700">{conta.name}</p>
               <p className="truncate text-sm text-slate-500">{conta.ig_username ? `@${conta.ig_username}` : "Instagram conectado"}</p>
             </div>
-            {conta.is_active ? <Pill tom="ok">Ativa</Pill> : <Pill tom="pausado">Pausada</Pill>}
+            {!conta.is_active ? <Pill tom="pausado">Pausada</Pill> : conta.conexao_erro ? <Pill tom="erro">Reconectar</Pill> : <Pill tom="ok">Ativa</Pill>}
           </div>
           <ProgressoDoDia
             resumo={resumoAtual[conta.id] ?? { total: 0, postados: 0, erros: 0 }}

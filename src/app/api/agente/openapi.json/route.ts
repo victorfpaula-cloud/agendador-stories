@@ -16,7 +16,7 @@ export async function GET(req: Request) {
     openapi: "3.0.3",
     info: {
       title: "Social Base — API para agentes",
-      version: "2.0.0",
+      version: "2.2.0",
       description: "Social Base para agentes. Chave \"leitura\": consultas em /api/agente. Chave \"controle total\": também as rotas do app (/api/…, mesmas validações) — veja x-ferramentas-escrita e docs/API-AGENTES.md. Autenticação: Authorization: Bearer sb_… (criada em Mais > Acesso para agentes). Horários em Brasília. Servidor MCP em POST /api/mcp (leitura e, com chave total, escrita).",
     },
     servers: [{ url: `${url.origin}/api/agente` }],

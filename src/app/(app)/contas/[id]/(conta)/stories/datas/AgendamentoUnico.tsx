@@ -5,6 +5,7 @@ import { IconeMaisSinal } from "@/components/ui/Icones";
 import MensagemOriginal from "@/components/ui/MensagemOriginal";
 import Miniatura from "@/components/ui/Miniatura";
 import Switch from "@/components/ui/Switch";
+import TentarDeNovo from "@/components/ui/TentarDeNovo";
 import { cx } from "@/components/ui/cx";
 import { useAncora } from "@/components/ui/useAncora";
 import { ErroDaApi, chamarApi, corpoJson } from "@/lib/chamarApi";
@@ -196,7 +197,7 @@ export function SaiComDiaFechado({ ligado, onChange, desabilitado }: { ligado: b
 }
 
 // Um agendamento na lista: a arte, o horário, os dias e o que já saiu.
-function CartaoAgendamento({ linhas, destacado, onEditar }: { linhas: UnicoLinha[]; destacado: boolean; onEditar: () => void }) {
+function CartaoAgendamento({ linhas, usuario, destacado, onEditar, onMudou }: { linhas: UnicoLinha[]; usuario: string | null; destacado: boolean; onEditar: () => void; onMudou: (linhas: UnicoLinha[]) => void }) {
   const ordenadas = [...linhas].sort((a, b) => a.dia.localeCompare(b.dia));
   // Depois de uma mudança de horário, os dias que já saíram ficam com o antigo:
   // o que vale na lista é o do próximo.
@@ -244,6 +245,16 @@ function CartaoAgendamento({ linhas, destacado, onEditar }: { linhas: UnicoLinha
                 {fmtDia(l.dia)}: {motivo.titulo}. {motivo.explicacao}
               </p>
               <MensagemOriginal texto={l.error_message} />
+              {l.media_url && (
+                <TentarDeNovo
+                  rota={`/api/story-unico/${l.grupo_id}/tentar-de-novo`}
+                  corpo={{ dia: l.dia }}
+                  parouNoMeio={motivo.motivo === "travou_no_meio"}
+                  usuario={usuario}
+                  className="mt-2 min-h-[44px] rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
+                  aoConcluir={(json) => onMudou(json.linhas as UnicoLinha[])}
+                />
+              )}
             </div>
           )
         );
@@ -253,7 +264,7 @@ function CartaoAgendamento({ linhas, destacado, onEditar }: { linhas: UnicoLinha
 }
 
 // Tela "Datas especiais": criar um agendamento, ver os que estão marcados e editar.
-export default function DatasEspeciais({ accountId, unicosIniciais, abrirNovo = false }: { accountId: string; unicosIniciais: UnicoLinha[]; abrirNovo?: boolean }) {
+export default function DatasEspeciais({ accountId, usuario, unicosIniciais, abrirNovo = false }: { accountId: string; usuario: string | null; unicosIniciais: UnicoLinha[]; abrirNovo?: boolean }) {
   const ancora = useAncora();
   const [unicos, setUnicos] = useState<UnicoLinha[]>(unicosIniciais);
   const [editando, setEditando] = useState<string | null>(null);
@@ -313,7 +324,17 @@ export default function DatasEspeciais({ accountId, unicosIniciais, abrirNovo = 
         ) : (
           <div className="space-y-2 xl:grid xl:grid-cols-2 xl:items-start xl:gap-3 xl:space-y-0">
             {visiveis.map(([grupoId, ls]) => (
-              <CartaoAgendamento key={grupoId} linhas={ls} destacado={ancora === `grupo-${grupoId}`} onEditar={() => setEditando(grupoId)} />
+              <CartaoAgendamento
+                key={grupoId}
+                linhas={ls}
+                usuario={usuario}
+                destacado={ancora === `grupo-${grupoId}`}
+                onEditar={() => setEditando(grupoId)}
+                onMudou={(linhas) => {
+                  trocarGrupo(grupoId, linhas);
+                  setAviso("Voltou para a fila.");
+                }}
+              />
             ))}
           </div>
         )}

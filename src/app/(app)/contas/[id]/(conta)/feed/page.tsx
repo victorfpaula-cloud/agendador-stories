@@ -10,7 +10,7 @@ import PublicacoesClient from "./PublicacoesClient";
 // pré-marcada, mas dá pra marcar outras também.
 export const dynamic = "force-dynamic";
 
-export default async function FeedDaConta({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string; t?: string } }) {
+export default async function FeedDaConta({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string; t?: string; editar?: string } }) {
   const admin = createAdminClient();
 
   // As duas consultas não dependem uma da outra: rodam juntas. Os posts são
@@ -38,6 +38,7 @@ export default async function FeedDaConta({ params, searchParams }: { params: { 
         defaultAccountId={params.id}
         initialPosts={posts}
         abrirNovoInicial={searchParams.novo === "1"}
+        editarInicial={searchParams.editar ?? null}
       />
 
       <Link

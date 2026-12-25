@@ -1,7 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { publicarPostFeed, publicarPostCarrossel, publicarCrossPostNaPagina, MetaApiError } from "@/lib/meta";
 import { enviarEmail } from "@/lib/email";
+import { MENSAGEM_ATRASO, passouDoHorario } from "@/lib/engines/atraso";
 import { PARAR_FEED_MS } from "@/lib/engines/orcamento";
+import { MENSAGEM_TRAVADO, ficouPreso } from "@/lib/engines/travados";
+import { apagarArquivosSemUso } from "@/lib/feedMidias";
 import { MENSAGEM_DIA_FECHADO, exigirDiasFechados, chaveDiaFechado, dataEmSaoPaulo } from "@/lib/diasFechados";
 import type { Account, FeedPostAccount, FeedPostMedia } from "@/types/database";
 
@@ -42,9 +45,10 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
 
   const { data: devidos, error } = await admin
     .from("feed_posts")
-    .select("*, feed_post_media(*), feed_post_accounts(*, accounts(*))")
+    .select("id, scheduled_at")
     .eq("status", "pending")
-    .lte("scheduled_at", agoraISO);
+    .lte("scheduled_at", agoraISO)
+    .order("scheduled_at", { ascending: true });
 
   if (error) {
     return { erro: error.message };
@@ -53,14 +57,15 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
   const resultados: Array<{ postId: string; status: string; detalhe?: string }> = [];
 
   // Contas com "dia fechado" não publicam nada nesse dia (ver src/lib/diasFechados.ts).
+  const fila = (devidos ?? []) as { id: string; scheduled_at: string }[];
   const fechados = await exigirDiasFechados(
     admin,
-    ((devidos ?? []) as any[]).map((p) => dataEmSaoPaulo(p.scheduled_at))
+    fila.length === 0 ? [] : [dataEmSaoPaulo(agoraISO), ...fila.map((p) => dataEmSaoPaulo(p.scheduled_at))]
   );
 
   let erroDeFila: string | null = null;
 
-  for (const post of (devidos ?? []) as any[]) {
+  for (const { id: postId } of fila) {
     if (Date.now() - inicioExecucao > PARAR_FEED_MS) break; // ver orcamento.ts
     // Reivindica o post antes de publicar (update condicional em status='pending'):
     // se dois ciclos do cron se sobrepuserem por qualquer motivo, só um consegue
@@ -68,13 +73,28 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
     // existe no motor de Stories contra publicação duplicada.
     const { data: reivindicado, error: erroReivindicar } = await admin
       .from("feed_posts")
-      .update({ status: "publishing" })
-      .eq("id", post.id)
+      .update({ status: "publishing", reivindicado_em: new Date().toISOString() })
+      .eq("id", postId)
       .eq("status", "pending")
+      .lte("scheduled_at", new Date().toISOString())
       .select("id");
 
     if (erroReivindicar) erroDeFila = erroReivindicar.message;
     if (!reivindicado || reivindicado.length === 0) continue;
+
+    // Só depois de reivindicar lê o post inteiro: daqui em diante ninguém mais edita, e
+    // vale a legenda, as contas e as mídias de agora (e não as de quando a fila foi lida).
+    const { data: lido, error: erroLer } = await admin
+      .from("feed_posts")
+      .select("*, feed_post_media(*), feed_post_accounts(*, accounts(*))")
+      .eq("id", postId)
+      .single();
+    if (erroLer || !lido) {
+      erroDeFila = erroLer?.message ?? "publicação não encontrada";
+      await admin.from("feed_posts").update({ status: "pending" }).eq("id", postId).eq("status", "publishing");
+      continue;
+    }
+    const post = lido as any;
 
     // Sempre em ordem de position — pro carrossel isso é a ordem dos itens;
     // pra foto/Reels avulso é só a mídia única, na position 0.
@@ -85,6 +105,10 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
     const diaDoPost = dataEmSaoPaulo(post.scheduled_at);
     // Contas fechadas nesse dia: cancela só pra elas (as outras publicam normal).
     let algumFechado = false;
+    // Passou muito do horário: não publica fora de hora (ver atraso.ts).
+    const atrasado = passouDoHorario(post.scheduled_at);
+    let algumAtrasado = false;
+    const atrasadas: { conta: string; mensagem: string }[] = [];
     const contasParaTentar: typeof contasAlvo = [];
     for (const c of contasAlvo.filter((c) => c.status === "pending")) {
       if (fechados.has(chaveDiaFechado(c.account_id, diaDoPost))) {
@@ -93,6 +117,12 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
           .update({ status: "error", error_message: MENSAGEM_DIA_FECHADO })
           .eq("id", c.id);
         algumFechado = true;
+      } else if (atrasado) {
+        // Se já tinha tentado e falhado, o motivo de verdade é o da falha.
+        const mensagem = (c.tentativas > 0 && c.error_message) || MENSAGEM_ATRASO;
+        await admin.from("feed_post_accounts").update({ status: "error", error_message: mensagem }).eq("id", c.id);
+        algumAtrasado = true;
+        if (c.accounts.is_active) atrasadas.push({ conta: c.accounts.name, mensagem });
       } else {
         contasParaTentar.push(c);
       }
@@ -139,9 +169,9 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
     // Contas que já estavam em erro ANTES desta rodada (inclui "dia fechado" de
     // rodadas anteriores) contam como erro definitivo; as fechadas agora, não
     // entram aqui — ver `algumFechado`.
-    let algumErroDefinitivo = contasAlvo.some((c) => c.status === "error");
+    let algumErroDefinitivo = algumAtrasado || contasAlvo.some((c) => c.status === "error");
     let aindaPendente = false;
-    const falhasPorConta: { conta: string; mensagem: string }[] = [];
+    const falhasPorConta: { conta: string; mensagem: string }[] = [...atrasadas];
 
     async function falharTentativaConta(contaAlvo: FeedPostAccount, conta: Account, mensagem: string) {
       const tentativas = (contaAlvo.tentativas ?? 0) + 1;
@@ -273,7 +303,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
           `A publicação agendada pra ${formatarDataHoraSaoPaulo(post.scheduled_at)} teve erro em ` +
           `${falhasPorConta.length} conta(s):\n\n` +
           falhasPorConta.map((f) => `• ${f.conta}: ${f.mensagem}`).join("\n") +
-          `\n\nPublica manualmente enquanto isso.`,
+          `\n\nAbra o Social Base na tela Hoje: lá tem o botão para resolver e mandar de novo.`,
       });
     }
 
@@ -332,14 +362,11 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
     // bucket, não um post com status errado.
     if (statusFinal === "success" && !crossPostFalhou) {
       try {
-        const paths = midias.map((m) => m.media_path).filter((p): p is string => !!p);
-        if (paths.length > 0) {
-          await admin.storage.from("feed-media").remove(paths);
-        }
         await admin
           .from("feed_post_media")
           .update({ media_url: null, media_path: null })
           .eq("feed_post_id", post.id);
+        await apagarArquivosSemUso(admin, midias.map((m) => m.media_path));
       } catch {
         // Ignorado de propósito — ver comentário acima.
       }
@@ -352,7 +379,7 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
 
   return {
     executadoEm: agoraISO,
-    candidatos: (devidos ?? []).length,
+    candidatos: fila.length,
     publicados: resultados.filter((r) => r.status === "success").length,
     falhas: resultados.filter((r) => r.status === "error").length,
     detalhes: resultados,
@@ -370,20 +397,18 @@ export async function executarPublicarFeed(admin: ReturnType<typeof createAdminC
 // Instagram e, se precisar, publicar manualmente.
 async function recuperarPostsTravados(admin: ReturnType<typeof createAdminClient>) {
   try {
-    const limite = new Date(Date.now() - 15 * 60_000).toISOString();
-    const { data: travados } = await admin
+    const { data: publicando } = await admin
       .from("feed_posts")
-      .select("id, media_type, scheduled_at, feed_post_accounts(id, status, published_at, accounts(name))")
-      .eq("status", "publishing")
-      .lt("scheduled_at", limite);
-    for (const p of (travados ?? []) as any[]) {
+      .select("id, media_type, scheduled_at, reivindicado_em, feed_post_accounts(id, status, published_at, accounts(name))")
+      .eq("status", "publishing");
+    for (const p of ((publicando ?? []) as any[]).filter(ficouPreso)) {
       const contas = (p.feed_post_accounts ?? []) as { id: string; status: string; published_at: string | null; accounts: { name: string } | null }[];
       if (contas.length === 0) continue;
       const pendentes = contas.filter((c) => c.status === "pending");
       for (const c of pendentes) {
         await admin
           .from("feed_post_accounts")
-          .update({ status: "error", error_message: "A execução travou no meio. Confira no Instagram se saiu e, se não saiu, publique manualmente." })
+          .update({ status: "error", error_message: MENSAGEM_TRAVADO })
           .eq("id", c.id);
       }
       const publicadoEm = contas.map((c) => c.published_at).filter((d): d is string => !!d).sort().pop() ?? null;
@@ -405,7 +430,7 @@ async function recuperarPostsTravados(admin: ReturnType<typeof createAdminClient
             `Uma publicação agendada pra ${formatarDataHoraSaoPaulo(p.scheduled_at)} ficou presa no meio da execução, ` +
             `nas contas: ${pendentes.map((c) => c.accounts?.name ?? "—").join(", ")}.\n\n` +
             `Ela NÃO foi publicada de novo automaticamente (podia já estar no ar). ` +
-            `Confira no Instagram e, se não saiu, publique manualmente.`,
+            `Confira no Instagram e, se não saiu, abra o Social Base na tela Hoje para mandar de novo.`,
         });
       }
     }
@@ -449,9 +474,7 @@ async function podarPublicacoesAntigas(admin: ReturnType<typeof createAdminClien
 
     if (error) return 0;
 
-    if (paths.length > 0) {
-      await admin.storage.from("feed-media").remove(paths);
-    }
+    await apagarArquivosSemUso(admin, paths);
 
     return antigos.length;
   } catch {

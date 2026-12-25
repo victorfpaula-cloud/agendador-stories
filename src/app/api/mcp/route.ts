@@ -18,6 +18,7 @@ const INSTRUCOES = [
   "Em qualquer ferramenta, conta_id aceita o nome ou o @ da conta.",
   "Para postar, mande midia: {link: \"https://...\"}: o servidor baixa e guarda sozinho. Para reaproveitar arte do Story Engine, use arte_id em agendar_story_data_especial.",
   "Várias ações ou consultas? Use executar_em_lote em vez de uma por uma.",
+  "Algo deu erro? ver_erros diz o motivo, o que fazer e se dá para usar tentar_de_novo (Feed e Datas especiais).",
   "Datas e horas são de Brasília. Em dia fechado nada sai, a não ser Datas especiais com ignorar_dia_fechado=true.",
   "Para ideias e análise: ver_desempenho (curtidas, comentários, melhores dias e formatos), ver_resultados e ver_feed_recente.",
   "Stories já publicados não podem ser apagados do Instagram por aqui. Excluir conta, gerenciar chaves e conectar o Meta só pelo app.",
@@ -36,7 +37,7 @@ async function tratar(m: Req, ctx: Contexto) {
       return ok(m.id, {
         protocolVersion: VERSOES.includes(pedida) ? pedida : VERSOES[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "social-base", version: "2.1.0" },
+        serverInfo: { name: "social-base", version: "2.2.0" },
         instructions: INSTRUCOES,
       });
     }

@@ -765,7 +765,7 @@ function AmpliarItem({ item, onFechar, onExcluir }: { item: ItemDaGaleria; onFec
   const [falhou, setFalhou] = useState(false);
   const ehVideo = item.media_type === "VIDEO";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/70 p-4" onClick={onFechar}>
+    <div className="fixed inset-0 z-50 !m-0 flex items-center justify-center bg-ink/70 p-4" onClick={onFechar}>
       <div
         role="dialog"
         aria-modal="true"

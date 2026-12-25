@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Provoca falhas de propósito e confere que os motores se comportam com segurança.
-// Uso: E2E_EMAIL=1 ./start.sh ../.. 3300 robustez && node robustez.js http://localhost:3300
+// Uso: E2E_EMAIL=1 E2E_DRIVE=1 ./start.sh ../.. 3300 robustez && node robustez.js http://localhost:3300
 const fs = require('fs'), path = require('path');
 const APP = process.argv[2] || 'http://localhost:3300', SUPA = process.env.SUPA_URL || 'http://localhost:54321';
 const GUARD = path.join(__dirname, 'logs', `guard-${new URL(APP).port}.jsonl`);
@@ -25,6 +25,17 @@ async function unico(extra = {}) {
   return set('story_unico_posts', { row: { grupo_id: crypto.randomUUID(), account_id: conta.id, dia: hojeSP(), scheduled_at: min(2), media_url: base.media_url, media_path: base.media_path, media_type: 'IMAGE', status: 'pending', ...extra } });
 }
 const ver = async (t, id) => (await dump(t)).find((x) => x.id === id);
+// Post do Feed com destinos: contas = [[posição da conta, status, extra?]]
+const publicados = () => linhas().filter((l) => l.kind === 'publicou').length;
+const temArquivo = async (bucket, p) => (await storage()).some((o) => o.key === `${bucket}/${p}`);
+async function feed(extra = {}, contas = [[0, 'pending']]) {
+  const base = (await dump('feed_post_media')).find((m) => m.media_path && m.media_type === 'IMAGE'), todas = await dump('accounts');
+  const p = await set('feed_posts', { row: { caption: 'teste', scheduled_at: min(2), media_type: 'IMAGE', share_to_feed: false, source: 'manual', status: 'pending', ...extra } });
+  const m = await set('feed_post_media', { row: { feed_post_id: p.id, position: 0, media_url: base.media_url, media_path: base.media_path, media_type: 'IMAGE' } });
+  const c = []; for (const [i, status, mais] of contas) c.push(await set('feed_post_accounts', { row: { feed_post_id: p.id, account_id: todas[i].id, status, ...mais } }));
+  return { ...p, midia: m, contas: c };
+}
+const destinos = async (p) => (await dump('feed_post_accounts')).filter((a) => a.feed_post_id === p.id);
 
 (async () => {
   await caso('dias fechados ilegíveis: nada é publicado e o Story continua na fila', async () => {
@@ -55,7 +66,7 @@ const ver = async (t, id) => (await dump(t)).find((x) => x.id === id);
   await caso('motor falhando: 1 e-mail na 3ª vez seguida, sem repetir, e zera ao voltar', async () => {
     const e = emails(); await fail([{ path: '/rest/v1/schedule_slots', times: 99, ...ERRO }]);
     for (const n of [0, 0, 1, 1, 1]) { eq((await cron('publicar-tudo')).status, 500); eq(emails() - e, n, 'e-mails'); }
-    await fail([]); eq((await cron('publicar-tudo')).status, 200); eq((await dump('motor_saude')).map((m) => m.falhas_seguidas), [0]); eq(emails() - e, 1);
+    await fail([]); eq((await cron('publicar-tudo')).status, 200); eq((await dump('motor_saude')).filter((m) => !/^rodada/.test(m.motor)).map((m) => m.falhas_seguidas), [0]); eq(emails() - e, 1);
   });
   await caso('tabela de saúde fora do ar: publicação segue e não dispara e-mail', async () => {
     const e = emails(); await fail([{ path: '/rest/v1/motor_saude', times: 99, ...ERRO }]); for (let i = 0; i < 4; i++) eq((await cron('publicar-tudo')).status, 200); eq(emails(), e);
@@ -79,6 +90,78 @@ const ver = async (t, id) => (await dump(t)).find((x) => x.id === id);
     const it = (await dump('story_ciclo_item'))[0], c = (await dump('story_ciclo_categoria')).find((k) => k.id === it.category_id);
     return set('story_ciclo_posts', { row: { account_id: c.account_id, category_id: c.id, dia: hojeSP(), media_url: it.media_url, media_path: it.media_path, media_type: 'IMAGE', status: 'publishing', ...x } });
   }
+  // ---- vigia: alguém de fora percebe quando os motores param
+  const saude = async () => { const r = await fetch(`${APP}/api/saude`); return [r.status, await r.json()]; };
+  const vigia = async (h = { authorization: 'Bearer testsecret' }) => { const r = await fetch(`${APP}/api/cron/vigia`, { headers: h }); return [r.status, await r.json()]; };
+  const semRodarHa = (motor, m) => set('motor_saude', { chave: 'motor', id: `rodada: ${motor}`, patch: { atualizado_em: min(m) } });
+  await caso('vigia: motores rodando = tudo certo, sem e-mail; sem a chave não responde', async () => {
+    eq(await saude(), [200, { ok: true }], 'antes da primeira rodada'); await cron('publicar-tudo'); await cron('gerar-tudo'); eq((await dump('motor_saude')).map((m) => m.motor).sort(), ['rodada: gerar-tudo', 'rodada: publicar-tudo']); const e = emails();
+    await semRodarHa('publicar-tudo', 15); await semRodarHa('gerar-tudo', 70); eq(await saude(), [200, { ok: true }]); eq(await vigia(), [200, { ok: true }]); eq((await vigia({}))[0], 401); eq((await vigia({ authorization: 'Bearer errado' }))[0], 401); eq((await vigia({ 'x-cron-secret': 'testsecret' }))[0], 200); eq(emails(), e);
+  });
+  for (const [motor, m] of [['publicar-tudo', 21], ['gerar-tudo', 101]]) await caso(`vigia: ${motor} parado há ${m} min é percebido e some quando volta`, async () => {
+    await cron('publicar-tudo'); await cron('gerar-tudo'); await semRodarHa(motor, m); eq(await saude(), [503, { ok: false, problema: 'publicacoes_paradas' }]); const [st, j] = await vigia(); eq([st, j.problema, j.avisado], [200, 'publicacoes_paradas', true]);
+    await cron(motor); eq(await saude(), [200, { ok: true }]);
+  });
+  await caso('vigia: 1 e-mail só por parada, e o banco fora do ar também avisa', async () => {
+    const assuntos = () => linhas().filter((l) => l.kind === 'email').map((l) => l.url), repetidos = () => linhas().filter((l) => l.kind === 'repetido').length;
+    eq(assuntos().filter((a) => a === 'As publicações automáticas pararam').length, 1, 'as duas paradas acima, na mesma janela'); const e = assuntos().length, r = repetidos();
+    await fail([{ path: '/rest/v1/', times: 99, ...ERRO }]); eq(await saude(), [503, { ok: false, problema: 'banco_fora' }]); await vigia(); await vigia(); eq([assuntos().slice(e), repetidos() - r], [['O banco de dados do Social Base não responde'], 1]);
+  });
+  // ---- limite de atraso de 2 horas
+  await caso('Datas especiais: 3 h atrasado vira erro sem ir ao Instagram, 1 e-mail e a arte fica', async () => {
+    const u = await unico({ scheduled_at: min(180) }); const e = emails(), m = meta(); await cron('publicar-tudo'); await cron('publicar-tudo');
+    const d = await ver('story_unico_posts', u.id); eq([d.status, d.tentativas, !!d.media_url], ['error', 0, true]); if (!/2 horas/.test(d.error_message)) throw new Error(d.error_message); eq([emails() - e, meta() - m], [1, 0], 'e-mails, Instagram'); if (!(await temArquivo('story-media', u.media_path))) throw new Error('apagou a arte');
+  });
+  await caso('Datas especiais: 1h50 atrasado ainda sai', async () => {
+    const u = await unico({ scheduled_at: min(110) }); await set('accounts', { id: u.account_id, patch: { page_access_token: 'token-publica' } }); const n = publicados(); await cron('publicar-tudo'); eq((await ver('story_unico_posts', u.id)).status, 'success'); eq(publicados() - n, 1);
+  });
+  await caso('Feed: 3 h atrasado vira erro sem ir ao Instagram, 1 e-mail e o arquivo fica', async () => {
+    const p = await feed({ scheduled_at: min(180) }, [[0, 'pending'], [1, 'pending']]); const e = emails(), m = meta(); await cron('publicar-tudo'); await cron('publicar-tudo');
+    const d = await ver('feed_posts', p.id); eq([d.status, d.published_at], ['error', null]); for (const c of await destinos(p)) { eq([c.status, c.tentativas], ['error', 0]); if (!/2 horas/.test(c.error_message)) throw new Error(c.error_message); }
+    eq([emails() - e, meta() - m], [1, 0], 'e-mails, Instagram'); eq(!!(await ver('feed_post_media', p.midia.id)).media_url, true); if (!(await temArquivo('feed-media', p.midia.media_path))) throw new Error('apagou o arquivo');
+  });
+  await caso('Feed: atrasado, mas todas as contas já tinham saído: fecha como publicado, sem e-mail', async () => {
+    const p = await feed({ scheduled_at: min(180) }, [[0, 'success', { ig_media_id: '1', published_at: min(170) }]]); const e = emails(); await cron('publicar-tudo'); eq((await ver('feed_posts', p.id)).status, 'success'); eq(emails(), e);
+  });
+  await caso('Feed: atrasado depois de falhar guarda o motivo de verdade da falha', async () => {
+    const p = await feed({ scheduled_at: min(180) }, [[0, 'pending', { tentativas: 2, error_message: '(#190) Error validating access token' }]]); await cron('publicar-tudo'); eq((await destinos(p)).map((c) => [c.status, c.error_message]), [['error', '(#190) Error validating access token']]);
+  });
+  // ---- Feed: publicar, tentar de novo, travar
+  await caso('Feed: publica uma vez só, apaga o arquivo e fecha; a conta que falha não derruba a outra', async () => {
+    const contas = await dump('accounts'); await set('accounts', { id: contas[0].id, patch: { page_access_token: 'token-publica', cross_post_facebook: false } });
+    const p = await feed({}, [[0, 'pending'], [1, 'pending']]); const n = publicados(), e = emails(); for (let i = 0; i < 4; i++) await cron('publicar-tudo');
+    const d = Object.fromEntries((await destinos(p)).map((c) => [c.account_id, c])); eq([d[contas[0].id].status, d[contas[1].id].status, d[contas[1].id].tentativas], ['success', 'error', 3]); eq([publicados() - n, emails() - e], [1, 1], 'publicações, e-mails'); eq((await ver('feed_posts', p.id)).status, 'error');
+    // a conexão da outra conta voltou: "tentar de novo" publica só nela e aí o arquivo sai
+    await set('accounts', { id: contas[1].id, patch: { page_access_token: 'token-publica', cross_post_facebook: false } }); eq(await post(`${SUPA}/rest/v1/rpc/tentar_de_novo_no_feed`, { p_post_id: p.id, p_destinos: [d[contas[1].id].id] }), 'ok');
+    await cron('publicar-tudo'); await cron('publicar-tudo'); eq(publicados() - n, 2, 'publicações'); eq([(await ver('feed_posts', p.id)).status, (await ver('feed_post_media', p.midia.id)).media_url], ['success', null]); eq(emails() - e, 1);
+  });
+  await caso('Feed: arquivo que outro post ainda usa não é apagado depois de publicar', async () => {
+    const contas = await dump('accounts'); await set('accounts', { id: contas[0].id, patch: { page_access_token: 'token-publica', cross_post_facebook: false } }); const p = await feed(); await cron('publicar-tudo'); eq((await ver('feed_posts', p.id)).status, 'success'); if (!(await temArquivo('feed-media', p.midia.media_path))) throw new Error('apagou o arquivo do outro post');
+  });
+  await caso('Feed: preso há 20 min vira erro, avisa 1x e não republica; a conta que saiu conta como publicada', async () => {
+    const p = await feed({ status: 'publishing', reivindicado_em: min(20), scheduled_at: min(21) }, [[0, 'success', { ig_media_id: '1', published_at: min(20) }], [1, 'pending']]); const e = emails(), m = meta(); await cron('publicar-tudo'); await cron('publicar-tudo');
+    eq((await ver('feed_posts', p.id)).status, 'error'); const st = (await destinos(p)).map((c) => c.status).sort(); eq(st, ['error', 'success']); if (!(await destinos(p)).some((c) => /travou/.test(c.error_message))) throw new Error('sem motivo'); eq([emails() - e, meta() - m], [1, 0]);
+  });
+  await caso('Feed: publicando agora (atrasado 90 min, começou há 3) não é mexido; sem registro só depois de 1 h', async () => {
+    const a = await feed({ status: 'publishing', reivindicado_em: min(3), scheduled_at: min(90) }), b = await feed({ status: 'publishing', scheduled_at: min(30) }), c = await feed({ status: 'publishing', scheduled_at: min(90) }); await cron('publicar-tudo');
+    eq([(await ver('feed_posts', a.id)).status, (await ver('feed_posts', b.id)).status, (await ver('feed_posts', c.id)).status], ['publishing', 'publishing', 'error']);
+  });
+  await caso('Feed: editado para mais tarde entre a leitura da fila e a publicação não sai antes da hora', async () => {
+    const contas = await dump('accounts'); await set('accounts', { id: contas[0].id, patch: { page_access_token: 'token-publica' } }); const p = await feed(); const n = publicados();
+    await fail([{ path: '/rest/v1/feed_posts', method: 'PATCH', times: 1, antes: { tabela: 'feed_posts', id: p.id, patch: { scheduled_at: new Date(Date.now() + 36e5).toISOString() } } }]); await cron('publicar-tudo'); eq([(await ver('feed_posts', p.id)).status, publicados() - n], ['pending', 0]);
+  });
+  // ---- Drive
+  await caso('Drive: horário configurado que já passou sai logo em seguida, e só um post por dia', async () => {
+    const conta = (await dump('drive_config'))[0].account_id; await fetch(`${SUPA}/rest/v1/drive_config?account_id=eq.${conta}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pasta_drive_id: 'pasta-mae', horario_publicacao: '00:00:00' }) });
+    // um post do Drive de ontem, reagendado para hoje, não é o post de hoje
+    const velho = await feed({ source: 'drive', scheduled_at: new Date(Date.now() + 60000).toISOString(), created_at: min(60 * 30) }); const t = Date.now(); const r = await cron('ler-drive'); eq(r.status, 200);
+    const doDrive = (await dump('feed_posts')).filter((x) => x.source === 'drive' && x.id !== velho.id); eq(doDrive.length, 1, 'posts criados'); eq([doDrive[0].status, doDrive[0].caption, doDrive[0].media_type], ['pending', 'Legenda do Drive', 'IMAGE']); if (Date.parse(doDrive[0].scheduled_at) < t - 5000) throw new Error('nasceu atrasado: ' + doDrive[0].scheduled_at);
+    for (const x of await dump('drive_lock')) await fetch(`${SUPA}/rest/v1/drive_lock?account_id=eq.${x.account_id}`, { method: 'DELETE' }); await cron('ler-drive'); eq((await dump('feed_posts')).filter((x) => x.source === 'drive').length, 2, 'segunda leitura no mesmo dia');
+  });
+  await caso('Drive: horário de mais tarde é respeitado', async () => {
+    const conta = (await dump('drive_config'))[0].account_id; await fetch(`${SUPA}/rest/v1/drive_config?account_id=eq.${conta}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pasta_drive_id: 'pasta-mae', horario_publicacao: '23:59:30' }) });
+    await cron('ler-drive'); const p = (await dump('feed_posts')).find((x) => x.source === 'drive'); eq(Date.parse(p.scheduled_at), Date.parse(`${hojeSP()}T23:59:30-03:00`));
+  });
   await caso('Datas especiais: 3 falhas => erro, 1 e-mail e a arte continua guardada', async () => {
     const u = await unico(); const e = emails(); for (let i = 0; i < 4; i++) await cron('publicar-tudo');
     const d = await ver('story_unico_posts', u.id); eq([d.status, d.tentativas, !!d.media_url], ['error', 3, true]); eq(emails() - e, 1);

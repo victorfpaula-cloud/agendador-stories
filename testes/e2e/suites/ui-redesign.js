@@ -2,7 +2,7 @@
 // UI suite for the REDESIGN (Playwright, chromium). Same DB/storage verifications as suites/ui.js, new routes/controls. ALL routes / labels / locators come from the ui-map (default e2e/ui-map.js).
 // Part 1 = smoke (every page x active+inactive account x mobile+desktop, screenshots). Part 2 = interactions with DB verification.
 const fs = require('fs'), path = require('path');
-const { assert, eq, includes, ACTIVE, INACTIVE, safeTime, futureDay, STORY_PNG, FEED_PNG } = require('../lib/common');
+const { assert, eq, includes, ACTIVE, INACTIVE, safeTime, futureDay, STORY_PNG, FEED_PNG, makePng } = require('../lib/common');
 
 function loadPlaywright() {
   for (const p of ['playwright', '/usr/local/lib/node_modules_global/playwright', '/usr/lib/node_modules/playwright']) { try { return require(p); } catch { /* next */ } }
@@ -609,6 +609,93 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     await loc.pubEditCaption(form).fill('Só mudei a legenda'); await loc.pubEditSalvar(form).click();
     await until(async () => (await rows('feed_posts')).find((p) => p.id === post).caption === 'Só mudei a legenda', 'caption saved');
     eq(await contasDo(), antes, 'both accounts are still there');
+  });
+
+  // Fotos de tamanhos diferentes: dá para saber qual é qual depois de enviadas.
+  const foto = (n) => png(makePng(96 * n, 120 * n, n), `foto-${n}.png`);
+  const larguras = (pg, urls) => pg.evaluate((l) => Promise.all(l.map(async (u) => { const i = new Image(); i.src = u; await i.decode(); return i.naturalWidth; })), urls);
+  const midiasDe = async (id) => (await rows('feed_post_media')).filter((m) => m.feed_post_id === id).sort((a, b) => a.position - b.position);
+
+  await flow('feed: ordem do carrossel, trocar, tirar, prévia, contador e rascunho', async (pg) => {
+    await go(pg, M.routes.feed(ACTIVE)); const known = new Set((await rows('feed_posts')).map((p) => p.id));
+    await loc.pubNovoPost(pg).click(); const s = loc.pubSheet(pg); await s.waitFor();
+    const thumbs = s.getByRole('button', { name: /^(Foto|Vídeo) \d+ de \d+$/ }), antes = s.getByRole('button', { name: 'Mover para antes' }), depois = s.getByRole('button', { name: 'Mover para depois' });
+    await loc.pubFile(pg).setInputFiles([foto(1), foto(2), foto(3)]);
+    await until(async () => (await thumbs.count()) === 3 && (await s.innerText()).includes('Carrossel (3 itens)'), '3 thumbnails');
+    await until(async () => thumbs.locator('img').evaluateAll((l) => l.length === 3 && l.every((i) => i.complete && i.naturalWidth > 0)), 'thumbnails drawn');
+    // 1 2 3 -> 3 1 2
+    await thumbs.nth(2).click(); assert(await depois.isDisabled(), 'last one cannot move further'); await antes.click(); await antes.click(); assert(await antes.isDisabled(), 'first one cannot move back');
+    // tira a do meio (1) -> 3 2; acrescenta 4 -> 3 2 4; troca a 2 pela 5 -> 3 5 4
+    await thumbs.nth(1).click(); await s.getByRole('button', { name: 'Tirar' }).click(); await until(async () => (await thumbs.count()) === 2, 'one removed');
+    await s.locator('label', { hasText: 'Mais' }).locator('input[type=file]').setInputFiles([foto(4)]); await until(async () => (await thumbs.count()) === 3, 'one added');
+    await thumbs.nth(1).click(); await s.locator('label', { hasText: 'Trocar' }).locator('input[type=file]').setInputFiles([foto(5)]); await sleep(300); eq(await thumbs.count(), 3, 'swap keeps the count');
+    // prévia: legenda, setas e a foto escolhida
+    const LONGA = 'Legenda da prévia ' + 'bem comprida '.repeat(15); await loc.pubCaption(pg).fill(LONGA);
+    await s.getByRole('button', { name: 'Ver prévia' }).click(); await until(async () => (await s.innerText()).includes('2/3'), 'preview follows the chosen photo');
+    await s.getByRole('button', { name: 'Próximo item' }).click(); await until(async () => (await s.innerText()).includes('3/3'), 'next item'); assert((await s.getByRole('button', { name: 'Próximo item' }).count()) === 0, 'no next on the last');
+    await until(async () => s.locator('img').evaluateAll((l) => l.every((i) => i.complete && i.naturalWidth > 0)), 'preview picture loads');
+    await s.getByRole('button', { name: 'mais', exact: true }).click(); await until(async () => (await s.getByRole('button', { name: 'mais', exact: true }).count()) === 0, 'full caption'); await shot(pg, 'desktop-flow-feed-previa');
+    await s.getByRole('button', { name: 'Esconder prévia' }).click();
+    // contador: 2.201 letras avisa e não envia nada
+    await loc.pubCaption(pg).fill('a'.repeat(2201)); assert((await s.innerText()).includes('2.201/2.200'), 'counter'); const arquivos = (await rows('feed_posts')).length;
+    await loc.pubAbrirData(pg).click(); await loc.pubDia(pg).fill(futureDay(2)); await loc.pubHorario(pg).fill(safeTime()); await loc.pubDataOk(pg).click();
+    await loc.pubAgendar(pg).click(); await until(async () => /2\.200/.test(await s.getByRole('alert').innerText()), 'caption too long message'); eq((await rows('feed_posts')).length, arquivos, 'nothing created');
+    // rascunho: fecha o app no meio e o texto volta; as fotos não
+    const TEXTO = 'Rascunho e2e 🎄'; await loc.pubCaption(pg).fill(TEXTO); await sleep(700); await go(pg, M.routes.feed(ACTIVE)); await loc.pubNovoPost(pg).click(); await s.waitFor();
+    eq(await loc.pubCaption(pg).inputValue(), TEXTO, 'draft is back'); assert((await s.innerText()).includes('Recuperei o que você tinha escrito'), 'draft notice'); eq(await thumbs.count(), 0, 'photos are not kept'); await shot(pg, 'desktop-flow-feed-rascunho');
+    // outra conta não enxerga o rascunho desta
+    await go(pg, M.routes.feed(A.find((a) => a.active && a.id !== ACTIVE).id)); await loc.pubNovoPost(pg).click(); await s.waitFor(); eq(await loc.pubCaption(pg).inputValue(), '', 'draft is per account');
+    await go(pg, M.routes.feed(ACTIVE)); await loc.pubNovoPost(pg).click(); await s.waitFor();
+    // envia e confere a ordem guardada (a data também voltou com o rascunho)
+    await loc.pubFile(pg).setInputFiles([foto(1), foto(2)]); await until(async () => (await thumbs.count()) === 2, 'two thumbnails'); await thumbs.nth(1).click(); await antes.click(); await loc.pubAgendar(pg).click();
+    const post = await until(async () => (await rows('feed_posts')).find((p) => !known.has(p.id)), 'feed_post row', 20000); eq([post.caption, post.media_type], [TEXTO, 'CAROUSEL']); eq(await larguras(pg, (await midiasDe(post.id)).map((m) => m.media_url)), [192, 96], 'order kept');
+    await loc.pubSucessoOk(pg).click(); await sleep(600); await go(pg, M.routes.feed(ACTIVE)); await loc.pubNovoPost(pg).click(); await s.waitFor(); eq(await loc.pubCaption(pg).inputValue(), '', 'draft gone after posting');
+    // Descartar
+    await loc.pubCaption(pg).fill('joga fora'); await sleep(700); await go(pg, M.routes.feed(ACTIVE)); await loc.pubNovoPost(pg).click(); await s.getByRole('button', { name: 'Descartar' }).click(); eq(await loc.pubCaption(pg).inputValue(), '', 'discarded'); await sleep(700);
+    await go(pg, M.routes.feed(ACTIVE)); await loc.pubNovoPost(pg).click(); await s.waitFor(); eq(await loc.pubCaption(pg).inputValue(), '', 'still discarded');
+  });
+
+  await flow('feed: trocar a ordem e a foto de um post já agendado', async (pg) => {
+    const id = 'b1000000-0000-4000-8000-000000000002', antes = await midiasDe(id); eq(antes.length, 3, 'fixture carousel');
+    await go(pg, M.routes.feed(ACTIVE)); await loc.pubEditar(pg.locator(`#post-${id}`)).click(); const f = loc.pubEditForm(pg); await f.waitFor();
+    const thumbs = f.getByRole('button', { name: /^(Foto|Vídeo) \d+ de \d+$/ }); eq(await thumbs.count(), 3); await until(async () => thumbs.locator('img').evaluateAll((l) => l.length === 3 && l.every((i) => i.complete && i.naturalWidth > 0)), 'saved thumbnails load');
+    await thumbs.nth(2).click(); await f.getByRole('button', { name: 'Mover para antes' }).click(); await thumbs.nth(0).click(); await f.locator('label', { hasText: 'Trocar' }).locator('input[type=file]').setInputFiles([foto(4)]); await sleep(400); await shot(pg, 'desktop-flow-feed-editar-fotos');
+    await loc.pubEditSalvar(f).click(); await f.waitFor({ state: 'hidden' }); const depois = await midiasDe(id); eq(depois.map((m) => m.id === antes[2].id ? 'c' : m.id === antes[1].id ? 'b' : 'nova'), ['nova', 'c', 'b']); eq((await larguras(pg, [depois[0].media_url]))[0], 384);
+    assert(!(await ctx.storageHas('feed-media', antes[0].media_path)), 'replaced file is gone'); await until(async () => pg.locator(`#post-${id} img`).evaluate((i, novo) => i.src.includes(novo) && i.complete && i.naturalWidth > 0, depois[0].id), 'card shows the new cover');
+  });
+
+  await flow('feed e hoje: post com erro troca a arte, tenta de novo e avisa quando parou no meio', async (pg) => {
+    const id = 'b1000000-0000-4000-8000-000000000006', dest = async () => (await rows('feed_post_accounts')).find((r) => r.feed_post_id === id), st = async () => (await rows('feed_posts')).find((p) => p.id === id);
+    // Hoje -> "Trocar a arte" já abre a edição do post certo
+    await go(pg, M.routes.hoje); const trocar = pg.locator(`a[href*="editar=${id}"]`); eq(await trocar.innerText(), 'Trocar a arte'); await trocar.click(); const f = loc.pubEditForm(pg); await f.waitFor();
+    await loc.pubEditSalvar(f).click(); await until(async () => (await f.getByRole('alert').count()) === 1, 'asks when it goes out'); eq((await st()).status, 'error', 'nothing changed');
+    const velha = (await midiasDe(id))[0]; await f.locator('label', { hasText: 'Trocar' }).locator('input[type=file]').setInputFiles([foto(3)]); await f.getByRole('checkbox', { name: /Publicar agora/ }).check(); await loc.pubEditSalvar(f).click(); await f.waitFor({ state: 'hidden' });
+    eq([(await st()).status, (await dest()).status, (await dest()).tentativas, (await dest()).error_message], ['pending', 'pending', 0, null]); assert(Math.abs(Date.parse((await st()).scheduled_at) - Date.now()) < 60000, 'goes out now'); eq((await larguras(pg, [(await midiasDe(id))[0].media_url]))[0], 288); assert(!(await ctx.storageHas('feed-media', velha.media_path)), 'old file is gone');
+    // parou no meio: o popup manda conferir antes; cancelar não faz nada
+    const erra = async (motivo) => { await ctx.set('feed_posts', { id, patch: { status: 'error' } }); await ctx.set('feed_post_accounts', { id: (await dest()).id, patch: { status: 'error', tentativas: 3, error_message: motivo } }); };
+    await erra('A execução travou no meio da publicação.'); await go(pg, M.routes.feed(ACTIVE)); const card = pg.locator(`#post-${id}`), dlg = pg.getByRole('dialog', { name: 'Publicar de novo?' });
+    await card.getByRole('button', { name: 'Tentar de novo' }).click(); await dlg.waitFor(); assert(/Confira no Instagram antes/.test(await dlg.innerText()), 'warns it may be live'); await shot(pg, 'desktop-flow-feed-tentar'); await dlg.getByRole('button', { name: 'Cancelar' }).click(); await dlg.waitFor({ state: 'hidden' }); eq((await st()).status, 'error', 'cancel changes nothing');
+    await card.getByRole('button', { name: 'Tentar de novo' }).click(); await dlg.getByRole('button', { name: 'Não saiu, publicar' }).click(); await until(async () => /Voltou para a fila/.test(await dlg.innerText()), 'success text'); eq([(await st()).status, (await dest()).status], ['pending', 'pending']); await dlg.getByRole('button', { name: 'OK' }).click(); await dlg.waitFor({ state: 'hidden' }); await until(async () => /Agendado/.test(await card.innerText()), 'card moved to scheduled');
+    // na Hoje, instabilidade: o botão resolve ali mesmo e o aviso some
+    await erra('An unexpected error has occurred. Please retry your request later.'); await go(pg, M.routes.hoje); const aviso = pg.locator('section').filter({ has: pg.getByRole('heading', { name: 'Precisa de você' }) }).locator('li', { has: pg.locator(`a[href*="${id}"]`) });
+    await aviso.getByRole('button', { name: 'Tentar de novo' }).click(); await dlg.getByRole('button', { name: 'Publicar de novo' }).click(); await until(async () => /Voltou para a fila/.test(await dlg.innerText()), 'success text on Hoje'); await dlg.getByRole('button', { name: 'OK' }).click(); await until(async () => (await aviso.count()) === 0, 'warning gone'); eq((await st()).status, 'pending');
+  });
+
+  await flow('hoje, contas e ajustes: conexão que caiu na conferência diária e publicações paradas', async (pg) => {
+    const alvo = A.find((a) => a.active && a.id !== ACTIVE); await ctx.set('accounts', { id: alvo.id, patch: { conexao_erro: 'Error validating access token: Session has expired', conexao_verificada_em: new Date().toISOString() } });
+    await go(pg, M.routes.hoje); const aviso = pg.locator('section').filter({ has: pg.getByRole('heading', { name: 'Precisa de você' }) }), item = aviso.locator('li', { hasText: 'Vi na conferência diária' }); eq(await item.count(), 1); assert((await item.innerText()).includes(alvo.name.trim()), 'names the account'); assert(!(await body(pg)).includes('As publicações estão paradas'), 'nothing stopped');
+    await item.getByRole('button', { name: 'Reconectar' }).click(); await pg.getByRole('dialog', { name: /^Reconectar .+\?$/ }).waitFor(); await shot(pg, 'desktop-flow-conexao-caiu');
+    await go(pg, M.routes.contas); assert((await loc.contaLink(pg, alvo.name).first().innerText()).includes('Reconectar'), 'pill on the accounts list'); await go(pg, `/contas/${alvo.id}/ajustes`); assert((await body(pg)).includes('A conexão caiu'), 'warning in Ajustes');
+    await ctx.set('accounts', { id: alvo.id, patch: { conexao_erro: null } }); await go(pg, `/contas/${alvo.id}/ajustes`); assert(/Conferida em \d\d\/\d\d às \d\d:\d\d: tudo certo/.test(await body(pg)), 'last check in Ajustes');
+    await ctx.set('motor_saude', { row: { motor: 'rodada: publicar-tudo', atualizado_em: new Date(Date.now() - 40 * 60000).toISOString() } }); await go(pg, M.routes.hoje); assert(/As publicações estão paradas desde \d\d\/\d\d às \d\d:\d\d\./.test(await body(pg)), 'stopped banner'); assert(!(await body(pg)).includes('Vi na conferência diária'), 'connection warning gone'); await shot(pg, 'desktop-flow-paradas');
+  });
+
+  await flow('datas especiais e hoje: tentar de novo um dia que deu erro', async (pg) => {
+    const linha = (await rows('story_unico_posts')).find((r) => r.status === 'error' && r.account_id === ACTIVE && r.media_url); const st = async () => (await rows('story_unico_posts')).find((r) => r.id === linha.id), dlg = pg.getByRole('dialog', { name: 'Publicar de novo?' });
+    await go(pg, `/contas/${ACTIVE}/stories/datas`); const cartao = pg.locator(`#grupo-${linha.grupo_id}`); await cartao.getByRole('button', { name: 'Tentar de novo' }).click(); await dlg.getByRole('button', { name: 'Publicar de novo' }).click(); await until(async () => /Voltou para a fila/.test(await dlg.innerText()), 'success text'); await dlg.getByRole('button', { name: 'OK' }).click(); await until(async () => (await cartao.getByRole('button', { name: 'Tentar de novo' }).count()) === 0, 'no longer an error'); eq([(await st()).status, (await st()).error_message, (await st()).tentativas], ['pending', null, 0]);
+    // conta pausada: explica e não muda nada
+    await ctx.set('story_unico_posts', { id: linha.id, patch: { status: 'error', error_message: 'Falha de teste ao publicar' } }); await go(pg, M.routes.hoje); const aviso = pg.locator('section').filter({ has: pg.getByRole('heading', { name: 'Precisa de você' }) }).locator('li', { has: pg.locator(`a[href*="${linha.grupo_id}"]`) }); await ctx.set('accounts', { id: ACTIVE, patch: { is_active: false } });
+    await aviso.getByRole('button', { name: 'Tentar de novo' }).click(); await dlg.getByRole('button', { name: 'Publicar de novo' }).click(); await until(async () => (await dlg.getByRole('alert').count()) === 1, 'readable reason'); assert(/pausada/i.test(await dlg.getByRole('alert').innerText()), await dlg.innerText()); eq((await st()).status, 'error'); pg._errs = pg._errs.filter((e) => !/status of 409/.test(e));
   });
 
   await flow('autofeed (feed/drive): salvar configuração', async (pg) => {

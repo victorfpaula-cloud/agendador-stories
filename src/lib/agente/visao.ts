@@ -1,4 +1,5 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { conferirSaude } from "@/lib/batimento";
 import { agoraEmSaoPaulo } from "@/lib/days";
 import { lerDesempenhoInstagram } from "@/lib/meta";
 import { ErroDeUso, classificarErro, ehDia, ehId, nomesDasContas, verClima, verDia, verErros, verStoriesDatasEspeciais, verStoryEngine } from "./consultas";
@@ -29,7 +30,7 @@ export async function verPostsFeed(admin: Admin, o: { contaId?: string; status?:
   if (o.status !== undefined && !STATUS[o.status]) throw new ErroDeUso("status deve ser agendado, erro ou publicado.");
   let q = admin
     .from("feed_posts")
-    .select("id, caption, media_type, scheduled_at, published_at, status, source, colaboradores, feed_post_media(position, media_url, media_type), feed_post_accounts(account_id, status, error_message, tentativas, published_at)")
+    .select("id, caption, media_type, scheduled_at, published_at, status, source, colaboradores, feed_post_media(id, position, media_url, media_type), feed_post_accounts(account_id, status, error_message, tentativas, published_at)")
     .order("scheduled_at", { ascending: false })
     .limit(200);
   if (o.status) q = q.in("status", STATUS[o.status]);
@@ -42,11 +43,12 @@ export async function verPostsFeed(admin: Admin, o: { contaId?: string; status?:
         quando: emBrasilia(p.scheduled_at),
         tipo: p.media_type,
         status: p.status === "success" ? "publicado" : p.status === "error" ? "erro" : p.status === "publishing" ? "publicando" : "agendado",
-        pode_editar: p.status === "pending",
+        pode_editar: p.status === "pending" || p.status === "error",
+        ...(p.status === "error" ? { pode_tentar_de_novo: (p.feed_post_media ?? []).length > 0 && p.feed_post_media.every((m: L) => m.media_url) } : {}),
         legenda: p.caption,
         veio_do_drive: p.source === "drive",
         colaboradores: p.colaboradores ?? [],
-        midias: [...(p.feed_post_media ?? [])].sort((a: L, b: L) => a.position - b.position).map((m: L) => ({ tipo: m.media_type, url: m.media_url })),
+        midias: [...(p.feed_post_media ?? [])].sort((a: L, b: L) => a.position - b.position).map((m: L) => ({ id: m.id, tipo: m.media_type, url: m.media_url })),
         contas: (p.feed_post_accounts ?? []).map((c: L) => ({ conta_id: c.account_id, conta: nomes.get(c.account_id) ?? null, status: c.status, publicado_em: emBrasilia(c.published_at), erro: c.error_message, erro_detalhado: classificarErro(c.status === "error" ? c.error_message : null) })),
       })),
     observacao: "O app guarda só os publicados mais recentes. Para o histórico no Instagram, use ver_feed_recente ou ver_desempenho.",
@@ -100,7 +102,7 @@ export async function verAgenda(admin: Admin, o: { de?: string; ate?: string; co
 export async function verConta(admin: Admin, contaId: string) {
   if (!ehId(contaId)) throw new ErroDeUso("Conta inválida.");
   const [conta, engine, semana, datas, feed, clima, fechados, drive] = await Promise.all([
-    admin.from("accounts").select("id, name, ig_username, is_active, cross_post_facebook, cross_post_facebook_stories, token_obtained_at, created_at").eq("id", contaId).maybeSingle(),
+    admin.from("accounts").select("id, name, ig_username, is_active, cross_post_facebook, cross_post_facebook_stories, token_obtained_at, conexao_erro, conexao_verificada_em, created_at").eq("id", contaId).maybeSingle(),
     verStoryEngine(admin, contaId),
     verSemanaFixa(admin, contaId),
     verStoriesDatasEspeciais(admin, contaId),
@@ -114,7 +116,7 @@ export async function verConta(admin: Admin, contaId: string) {
   if (!c) throw new ErroDeUso("Conta não encontrada.");
   const d = drive.data as L | null;
   return {
-    conta: { conta_id: c.id, nome: String(c.name).trim(), usuario_instagram: c.ig_username, ativa: c.is_active, cross_post_facebook: c.cross_post_facebook, cross_post_facebook_stories: c.cross_post_facebook_stories, conectada_em: emBrasilia(c.token_obtained_at) },
+    conta: { conta_id: c.id, nome: String(c.name).trim(), usuario_instagram: c.ig_username, ativa: c.is_active, cross_post_facebook: c.cross_post_facebook, cross_post_facebook_stories: c.cross_post_facebook_stories, conectada_em: emBrasilia(c.token_obtained_at), conexao: { caiu: !!c.conexao_erro, erro: c.conexao_erro, conferida_em: c.conexao_verificada_em ? emBrasilia(c.conexao_verificada_em) : null } },
     story_engine: engine.categorias,
     semana_fixa: semana.stories,
     datas_especiais: datas.agendamentos,
@@ -129,7 +131,7 @@ export async function verConta(admin: Admin, contaId: string) {
 export async function panorama(admin: Admin) {
   const { dataISO, horaMinuto } = agoraEmSaoPaulo();
   const em7 = somar(dataISO, 7);
-  const [contasR, dia, erros, fechadosR, unicosR, feedR, catsR, itensR, saudeR] = await Promise.all([
+  const [contasR, dia, erros, fechadosR, unicosR, feedR, catsR, itensR, saudeR, saude] = await Promise.all([
     admin.from("accounts").select("id, name, ig_username, is_active").order("name"),
     verDia(admin, {}),
     verErros(admin),
@@ -139,6 +141,7 @@ export async function panorama(admin: Admin) {
     admin.from("story_ciclo_categoria").select("id, account_id, nome, ativa, valida_ate"),
     admin.from("story_ciclo_item").select("category_id").is("usado_em", null),
     admin.from("motor_saude").select("motor, falhas_seguidas, ultimo_erro, atualizado_em").gt("falhas_seguidas", 0),
+    conferirSaude(admin),
   ]);
   const contas = ler(contasR, "as contas");
   const nomes = new Map(contas.map((c) => [c.id as string, String(c.name).trim()]));
@@ -153,6 +156,7 @@ export async function panorama(admin: Admin) {
     agora: `${dataISO} ${horaMinuto} (Brasília)`,
     hoje: { resumo: dia.resumo, proximo_a_sair: dia.proximo_a_sair, leitura_incompleta: dia.leitura_incompleta },
     precisa_de_atencao: erros.erros,
+    conexoes_caidas: erros.conexoes_caidas,
     contas: contas.map((c) => {
       const deHoje = dia.itens.filter((i) => i.conta_id === c.id);
       const n = (s: string) => deHoje.filter((i) => i.status === s).length;
@@ -167,6 +171,8 @@ export async function panorama(admin: Admin) {
     }),
     categorias_com_data_para_acabar: cats.filter((c) => c.ativa && c.valida_ate).map((c) => ({ categoria_id: c.id, conta: nomes.get(c.account_id) ?? null, nome: c.nome, valida_ate: c.valida_ate, ja_encerrada: c.valida_ate < dataISO })),
     motores_com_falha: saudeR.error ? null : (saudeR.data ?? []),
+    // Preenchido = nenhuma publicação automática roda desde essa hora.
+    publicacoes_paradas_desde: saude.problema === "publicacoes_paradas" ? emBrasilia(saude.desde) : null,
   };
 }
 

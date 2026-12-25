@@ -54,7 +54,7 @@ export default function GerarRelatorio({ accountId }: { accountId: string }) {
 
       {aberto && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 px-4"
+          className="fixed inset-0 z-50 !m-0 flex items-center justify-center bg-slate-900/40 px-4"
           onClick={() => setAberto(false)}
         >
           <div

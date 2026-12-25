@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { conferirSaude } from "@/lib/batimento";
 import { agoraEmSaoPaulo, paraMinutos } from "@/lib/days";
 import { buscarClimaHoje, proximoASair, textoContagem } from "@/lib/hojeExtras";
 import AtalhosHoje from "@/components/hoje/AtalhosHoje";
@@ -20,11 +21,12 @@ export default async function HojePage() {
   const admin = createAdminClient();
   const { dataISO, horaMinuto } = agoraEmSaoPaulo();
 
-  const [{ data: contasData }, linha, atencao, clima] = await Promise.all([
+  const [{ data: contasData }, linha, atencao, clima, saude] = await Promise.all([
     admin.from("accounts").select("id, name, ig_username, avatar_url, is_active").order("name", { ascending: true }),
     buscarLinhaDoDia(admin, { dia: dataISO }),
     buscarAtencao(admin, dataISO),
     buscarClimaHoje(admin, dataISO),
+    conferirSaude(admin),
   ]);
 
   const contas: Record<string, ContaResumida> = {};
@@ -46,6 +48,11 @@ export default async function HojePage() {
       <AtualizaSozinho />
       <Cabecalho titulo="Hoje" subtitulo={dataExtenso.charAt(0).toUpperCase() + dataExtenso.slice(1)} className="mb-4 md:mb-5" />
 
+      {saude.problema === "publicacoes_paradas" && (
+        <div role="alert" className="mb-4 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">
+          <strong className="font-semibold">As publicações estão paradas desde {quandoParou(saude.desde)}.</strong> Nada sai no Instagram enquanto isso. Costuma voltar sozinho; se tiver algo urgente, publique pelo Instagram.
+        </div>
+      )}
       {(linha.falhou || atencao.falhou || clima.falhou) && (
         <div className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200">
           Não consegui ler parte dos dados agora. Os números podem estar incompletos; atualize a página.
@@ -86,7 +93,7 @@ export default async function HojePage() {
             )}
           </section>
 
-          <PrecisaDeVoce lista={atencao.lista} contas={contas} hoje={dataISO} />
+          <PrecisaDeVoce lista={atencao.lista} conexoes={atencao.conexoes} contas={contas} hoje={dataISO} />
 
           <AtalhosHoje
             contas={contasAtivas.map((c) => ({ id: c.id, nome: c.name }))}
@@ -127,6 +134,10 @@ export default async function HojePage() {
       </div>
     </main>
   );
+}
+
+function quandoParou(iso: string): string {
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)).replace(", ", " às ");
 }
 
 function Numero({ valor, rotulo, destaque }: { valor: number; rotulo: string; destaque?: boolean }) {

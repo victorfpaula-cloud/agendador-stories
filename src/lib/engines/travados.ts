@@ -8,6 +8,13 @@ const PRESO_DEPOIS_DE_MS = 15 * 60_000; // a função vive no máximo 5 min
 const SEM_REGISTRO_MS = 60 * 60_000; // linhas de antes da coluna reivindicado_em
 const AVISAR_ATE_MS = 24 * 3_600_000; // mais antigo que isso: fecha sem e-mail
 
+// Preso de verdade: conta a partir de quando o motor pegou, não do horário marcado.
+export function ficouPreso(p: { reivindicado_em: string | null; scheduled_at: string }): boolean {
+  return p.reivindicado_em
+    ? Date.now() - new Date(p.reivindicado_em).getTime() > PRESO_DEPOIS_DE_MS
+    : Date.now() - new Date(p.scheduled_at).getTime() > SEM_REGISTRO_MS;
+}
+
 export const MENSAGEM_TRAVADO = "A execução travou no meio. Confira no Instagram se saiu e, se não saiu, publique manualmente.";
 
 export async function recuperarStoriesTravados(
@@ -21,13 +28,7 @@ export async function recuperarStoriesTravados(
       .select("id, scheduled_at, reivindicado_em, media_url, accounts(name)")
       .eq("status", "publishing")
       .limit(50);
-    const agora = Date.now();
-    for (const p of (data ?? []) as any[]) {
-      const agendado = new Date(p.scheduled_at).getTime();
-      const preso = p.reivindicado_em
-        ? agora - new Date(p.reivindicado_em).getTime() > PRESO_DEPOIS_DE_MS
-        : agora - agendado > SEM_REGISTRO_MS;
-      if (!preso) continue;
+    for (const p of ((data ?? []) as any[]).filter(ficouPreso)) {
 
       const { data: fechado } = await admin
         .from(tabela)
@@ -35,7 +36,7 @@ export async function recuperarStoriesTravados(
         .eq("id", p.id)
         .eq("status", "publishing")
         .select("id");
-      if (!fechado || fechado.length === 0 || agora - agendado > AVISAR_ATE_MS) continue;
+      if (!fechado || fechado.length === 0 || Date.now() - new Date(p.scheduled_at).getTime() > AVISAR_ATE_MS) continue;
 
       const nome = p.accounts?.name ?? "—";
       const quando = new Date(p.scheduled_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });

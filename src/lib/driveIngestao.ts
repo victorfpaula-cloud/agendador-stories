@@ -100,8 +100,10 @@ export async function executarLeituraDrive(
       .select("id, feed_post_accounts!inner(account_id)")
       .eq("source", "drive")
       .eq("feed_post_accounts.account_id", accountId)
-      .gte("scheduled_at", inicioDiaUTC)
-      .lte("scheduled_at", fimDiaUTC)
+      // Pela data de criação: um post de ontem reagendado para hoje não é o de hoje.
+      .gte("created_at", inicioDiaUTC)
+      .lte("created_at", fimDiaUTC)
+      .limit(1)
       .maybeSingle();
 
     if (jaExiste) {
@@ -205,7 +207,10 @@ export async function executarLeituraDrive(
       midiasEnviadas.push({ url: enviado.url, path: enviado.path, mediaType: tipo, thumbnailDataUrl });
     }
 
-    const scheduledAt = new Date(`${dataISO}T${cfg.horario_publicacao}-03:00`).toISOString();
+    // Horário configurado para antes desta leitura (feita às 11h): sai logo em seguida,
+    // em vez de já nascer atrasado.
+    const horario = new Date(`${dataISO}T${cfg.horario_publicacao}-03:00`).getTime();
+    const scheduledAt = new Date(Math.max(horario, Date.now())).toISOString();
 
     const { data: post, error: erroPost } = await admin
       .from("feed_posts")

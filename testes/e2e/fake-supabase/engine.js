@@ -556,6 +556,46 @@ class Engine {
         if (it) it.vezes_usado += 1;
         return null; // void
       }
+      case 'editar_post_do_feed': { // mirrors supabase/feed-editar-post.sql (server.js rolls everything back if it throws)
+        const id = coerce('uuid', args.p_post_id); const contas = [...new Set((args.p_contas || []).map((c) => coerce('uuid', c)))];
+        const post = db.feed_posts.find((p) => p.id === id);
+        if (!post) return 'nao_existe';
+        if (post.status !== 'pending' && post.status !== 'error') return 'ocupado';
+        const falha = (m) => { throw new PgError(400, 'P0001', m); };
+        if (contas.length === 0) falha('Escolha ao menos uma conta.');
+        Object.assign(post, { caption: args.p_caption, scheduled_at: coerce('timestamptz', args.p_scheduled_at), colaboradores: args.p_colaboradores || [], status: 'pending', error_message: null, reivindicado_em: null });
+        const doPost = () => db.feed_post_accounts.filter((a) => a.feed_post_id === id);
+        for (const a of doPost()) if (a.status !== 'success' && !contas.includes(a.account_id)) this.deleteRow('feed_post_accounts', a);
+        for (const a of doPost()) if (a.status !== 'success') Object.assign(a, { status: 'pending', tentativas: 0, error_message: null });
+        const novas = contas.filter((c) => !doPost().some((a) => a.account_id === c));
+        if (novas.length) this.insert('feed_post_accounts', novas.map((c) => ({ feed_post_id: id, account_id: c })), {});
+        const midias = args.p_midias;
+        if (midias === null || midias === undefined) return 'ok';
+        if (!Array.isArray(midias) || midias.length < 1 || midias.length > 10) falha('De 1 a 10 mídias por publicação.');
+        const dela = () => db.feed_post_media.filter((m) => m.feed_post_id === id);
+        for (const m of dela()) if (!midias.some((e) => e.id === m.id)) this.deleteRow('feed_post_media', m);
+        for (const m of dela()) m.position += 100;
+        midias.forEach((e, i) => {
+          if (e.id) { const m = dela().find((x) => x.id === e.id); if (m) Object.assign(m, { position: i, media_url: e.media_url ?? m.media_url, media_path: e.media_path ?? m.media_path }); }
+          else this.insert('feed_post_media', [{ feed_post_id: id, position: i, media_url: e.media_url ?? null, media_path: e.media_path ?? null, media_type: e.media_type ?? null, thumbnail_data_url: e.thumbnail_data_url ?? null }], {});
+        });
+        if (dela().length !== midias.length) falha('Uma das mídias não é desta publicação.');
+        if (!args.p_media_type) throw new PgError(400, '23502', 'null value in column "media_type" of relation "feed_posts" violates not-null constraint');
+        Object.assign(post, { media_type: args.p_media_type, share_to_feed: args.p_media_type === 'REELS' }); this.checkRow('feed_posts', post);
+        return 'ok';
+      }
+      case 'tentar_de_novo_no_feed': { // mirrors supabase/feed-editar-post.sql
+        const post = db.feed_posts.find((p) => p.id === coerce('uuid', args.p_post_id));
+        if (!post) return 'nao_existe';
+        if (post.status !== 'pending' && post.status !== 'error') return 'ocupado';
+        const alvo = db.feed_post_accounts.filter((a) => a.feed_post_id === post.id && (args.p_destinos || []).includes(a.id) && a.status !== 'success');
+        if (alvo.length === 0) return 'ocupado';
+        for (const a of alvo) Object.assign(a, { status: 'pending', tentativas: 0, error_message: null });
+        const agora = isoTs(new Date());
+        const quando = post.status === 'error' || Date.parse(post.scheduled_at) < Date.now() ? agora : post.scheduled_at;
+        Object.assign(post, { status: 'pending', error_message: null, reivindicado_em: null, scheduled_at: quando });
+        return 'ok';
+      }
       case 'itens_ciclo_sem_backup': case 'itens_ciclo_para_restaurar': return [];
       default:
         throw new PgError(404, 'PGRST202', `Could not find the function public.${fn}(${Object.keys(args).join(', ')}) in the schema cache`, null, null);

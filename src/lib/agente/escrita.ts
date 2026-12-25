@@ -1,3 +1,5 @@
+import { ErroDeUso } from "./consultas";
+
 // Ferramentas de ESCRITA do servidor MCP (só para chaves de controle total).
 // Cada uma chama a MESMA rota que o app usa, com as mesmas validações; o
 // middleware confere a chave de novo e registra a ação em agent_api_log.
@@ -36,7 +38,17 @@ export const dataHoraSP = (v: unknown) => {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(t) ? `${t.length === 16 ? `${t}:00` : t}-03:00` : t;
 };
 const midias = (l: unknown) => (Array.isArray(l) ? l.map(mid) : []);
+// Na edição de um post do Feed: { id } mantém a mídia que já está nele.
+const MIDIA_DO_POST = {
+  type: "object",
+  description: "{id} mantém uma mídia que já está no post (id de ver_posts_feed); {link} acrescenta uma foto ou vídeo novo.",
+  properties: { id: { type: "string" }, ...MIDIA.properties },
+  additionalProperties: false,
+};
+const midiasDoPost = (l: unknown) => (Array.isArray(l) ? l.map((m) => (str((m as Args | null)?.id) ? { id: str((m as Args).id) } : mid(m))) : undefined);
 const COLAB = { type: "array", items: { type: "string" }, description: "Até 3 @ de colaboradores (collab), opcional." };
+
+const CONFIRMAR = { type: "boolean", description: "Só quando o motivo foi travou_no_meio: true = já conferi no Instagram (ver_feed_recente) que não saiu, pode publicar." };
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object" as const, properties, required, additionalProperties: false as const });
 const CONTA = { type: "string", description: "Id, nome ou @ da conta (ex.: \"Stop Bike\")." };
@@ -50,9 +62,20 @@ export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
   },
   {
     name: "editar_post_feed",
-    description: "Edita um post do Feed que ainda não começou a publicar (contas, legenda, horário, colaboradores). Envie só o que muda; o resto fica como está. Não troca a mídia.",
-    inputSchema: obj({ post_id: { type: "string" }, conta_ids: { type: "array", items: { type: "string" }, description: "Ids, nomes ou @ das contas." }, legenda: { type: "string" }, data_hora: { type: "string" }, colaboradores: COLAB }, ["post_id"]),
-    montar: (a) => ({ metodo: "PATCH", caminho: `/api/feed-posts/${id(a.post_id)}`, corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: dataHoraSP(a.data_hora), colaboradores: a.colaboradores } }),
+    description: "Edita um post do Feed agendado ou que deu erro (contas, legenda, horário, colaboradores e mídias). Envie só o que muda; o resto fica como está. Post com erro volta para a fila: mande data_hora (futuro) ou publicar_agora=true. Para trocar fotos ou a ordem, mande midias com a lista COMPLETA na ordem final, ex.: [{\"id\": \"...\"}, {\"link\": \"https://...\"}].",
+    inputSchema: obj({ post_id: { type: "string" }, conta_ids: { type: "array", items: { type: "string" }, description: "Ids, nomes ou @ das contas." }, legenda: { type: "string" }, data_hora: { type: "string" }, publicar_agora: { type: "boolean" }, midias: { type: "array", items: MIDIA_DO_POST }, colaboradores: COLAB, confirmar: CONFIRMAR }, ["post_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/feed-posts/${id(a.post_id)}`, corpo: { accountIds: a.conta_ids, caption: str(a.legenda), scheduledAt: dataHoraSP(a.data_hora), publicarAgora: a.publicar_agora === true, media: midiasDoPost(a.midias), colaboradores: a.colaboradores, confirmar: a.confirmar === true } }),
+  },
+  {
+    name: "tentar_de_novo",
+    description: "Manda de novo, agora (sai em até 5 min), uma publicação que deu erro: post do Feed (post_id; só nas contas em que ainda não saiu) ou Story de Datas especiais (grupo_id e dia). Só onde pode_tentar_de_novo=true. Se o motivo foi midia_recusada, troque a arte antes; se foi token_ou_permissao, use reconectar_conta antes.",
+    inputSchema: obj({ post_id: { type: "string" }, conta_ids: { type: "array", items: { type: "string" }, description: "Opcional, só para o Feed: ids, nomes ou @ das contas. Sem isso, todas as que faltam." }, grupo_id: { type: "string" }, dia: { type: "string", description: "Dia do Story que deu erro (AAAA-MM-DD)." }, confirmar: CONFIRMAR }),
+    montar: (a) => {
+      const confirmar = a.confirmar === true;
+      if (str(a.post_id)) return { metodo: "POST", caminho: `/api/feed-posts/${id(a.post_id)}/tentar-de-novo`, corpo: { accountIds: a.conta_ids, confirmar } };
+      if (!str(a.grupo_id) || !str(a.dia)) throw new ErroDeUso("Informe post_id (Feed) ou grupo_id e dia (Datas especiais).");
+      return { metodo: "POST", caminho: `/api/story-unico/${id(a.grupo_id)}/tentar-de-novo`, corpo: { dia: str(a.dia), confirmar } };
+    },
   },
   {
     name: "apagar_post_feed",

@@ -4,7 +4,7 @@
 #   e2e/start.sh <checkout_dir> <port> [label]   -> any checkout (e.g. /home/user/agendador-stories) on another port
 # Env: SUPA_PORT (54321)  REPO_DIR (/home/user/agendador-stories, source of node_modules + worktree)  SKIP_BUILD=1 (reuse .next)
 #      REBUILD=1 (force rebuild of the baseline)  BUILD_ONLY=1 (build and exit)  NEXT_PUBLIC_*_ATIVO flags are passed through if set (stand-by features off by default)
-#      E2E_EMAIL=1 (e-mail com chave falsa)  E2E_TOKEN=1 (token da Meta falso: conectar/reconectar conta respondem com dados simulados)
+#      E2E_DRIVE=1 (Google Drive de mentira)  E2E_EMAIL=1 (e-mail com chave falsa)  E2E_TOKEN=1 (token da Meta falso: conectar/reconectar conta respondem com dados simulados)
 set -euo pipefail
 E2E="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="${REPO_DIR:-$(cd "$E2E/../.." && pwd)}"
@@ -61,6 +61,8 @@ unset RESEND_API_KEY ALERT_EMAIL GOOGLE_DRIVE_CLIENT_EMAIL GOOGLE_DRIVE_PRIVATE_
 # E2E_EMAIL=1: liga o envio com chave falsa; o guard bloqueia e registra a tentativa (dá pra contar os avisos)
 if [ "${E2E_EMAIL:-0}" = 1 ]; then export RESEND_API_KEY=falsa ALERT_EMAIL=teste@example.com; fi
 if [ "${E2E_TOKEN:-0}" = 1 ]; then export INSTAGRAM_ACCESS_TOKEN=token-falso; fi
+# E2E_DRIVE=1: Google Drive de mentira (guard.js); a chave é criada na hora, só para assinar
+if [ "${E2E_DRIVE:-0}" = 1 ]; then export GOOGLE_DRIVE_CLIENT_EMAIL=drive@falso GOOGLE_DRIVE_PRIVATE_KEY="$(node -e "console.log(require('crypto').generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}}).privateKey)")"; fi
 
 # stop a previous instance on this port
 if [ -f "$E2E/.run/app-$PORT.pid" ]; then { p=$(cat "$E2E/.run/app-$PORT.pid"); kill -- -"$p" 2>/dev/null || kill "$p" 2>/dev/null || true; }; rm -f "$E2E/.run/app-$PORT.pid"; sleep 1; fi

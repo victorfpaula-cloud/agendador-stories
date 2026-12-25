@@ -3,7 +3,7 @@ import { agoraEmSaoPaulo, paraMinutos } from "@/lib/days";
 import { buscarAtencao, buscarLinhaDoDia, ROTULO_ORIGEM, type ItemDoDia } from "@/lib/linhaDoDia";
 import { buscarResultados, mesValido } from "@/lib/resultados";
 import { listarMidiasRecentesInstagram } from "@/lib/meta";
-import { explicarErro } from "@/lib/explicarErro";
+import { explicarErro, explicarMotivo } from "@/lib/explicarErro";
 
 // Consultas de LEITURA usadas pela API de agentes e pelo servidor MCP. Nada
 // aqui escreve no banco nem fala com o Instagram. Só devolve dados já
@@ -83,7 +83,14 @@ export async function verErros(admin: Admin) {
   const { dataISO } = agoraEmSaoPaulo();
   const [at, nomes] = await Promise.all([buscarAtencao(admin, dataISO), nomesDasContas(admin)]);
   return {
-    erros: at.lista.map((a) => ({ conta_id: a.contaId, conta: nomes.get(a.contaId) ?? null, dia: a.dia, hora: a.hora, origem: ROTULO_ORIGEM[a.origem], titulo: a.titulo, erro: a.erro, erro_detalhado: classificarErro(a.erro) })),
+    erros: at.lista.map((a) => ({
+      conta_id: a.contaId, conta: nomes.get(a.contaId) ?? null, dia: a.dia, hora: a.hora, origem: ROTULO_ORIGEM[a.origem], titulo: a.titulo, erro: a.erro, erro_detalhado: classificarErro(a.erro),
+      ...a.ref, // post_id, grupo_id, slot_id ou categoria_id
+      pode_tentar_de_novo: a.podeTentar,
+      ...(a.conexaoRenovada ? { conexao_ja_renovada: true } : {}),
+    })),
+    // Vistas na conferência diária: nada sai nessas contas até reconectar_conta.
+    conexoes_caidas: at.conexoes.map((c) => ({ conta_id: c.contaId, conta: nomes.get(c.contaId) ?? null, erro: c.erro, o_que_fazer: explicarMotivo("token_ou_permissao").o_que_fazer })),
     leitura_incompleta: at.falhou,
   };
 }
@@ -214,7 +221,7 @@ export async function verStoriesDatasEspeciais(admin: Admin, contaId: string) {
       sai_mesmo_com_dia_fechado: ls.some((l) => l.ignora_dia_fechado),
       pode_editar: ls.some((l) => l.status === "pending"),
       url_midia: ls.find((l) => l.media_url)?.media_url ?? null,
-      dias: ls.map((l) => ({ dia: l.dia, status: l.status, erro: l.error_message, erro_detalhado: classificarErro(l.error_message) })),
+      dias: ls.map((l) => ({ dia: l.dia, status: l.status, erro: l.error_message, erro_detalhado: classificarErro(l.error_message), ...(l.status === "error" ? { pode_tentar_de_novo: !!l.media_url } : {}) })),
     })),
   };
 }

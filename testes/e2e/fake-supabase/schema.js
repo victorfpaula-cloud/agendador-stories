@@ -12,7 +12,7 @@ const tables = {
       id: uuidPk, name: text(1), page_id: text(1), ig_user_id: text(1), ig_username: text(), page_access_token: text(1),
       token_obtained_at: created, is_active: C('bool', { nn: 1, d: true }), created_at: created,
       cross_post_facebook: C('bool', { nn: 1, d: false }), cross_post_facebook_stories: C('bool', { nn: 1, d: false }),
-      avatar_url: text(), avatar_atualizado_em: C('timestamptz'),
+      avatar_url: text(), avatar_atualizado_em: C('timestamptz'), conexao_verificada_em: C('timestamptz'), conexao_erro: text(), conexao_avisada_em: C('timestamptz'),
     },
     pk: ['id'], unique: [['page_id']],
   },
@@ -38,7 +38,7 @@ const tables = {
     cols: {
       id: uuidPk, caption: C('text', { nn: 1, d: '' }), scheduled_at: C('timestamptz', { nn: 1 }), media_type: text(1),
       share_to_feed: C('bool', { nn: 1, d: false }), colaboradores: C('text[]', { nn: 1, d: [] }), source: C('text', { nn: 1, d: 'manual' }),
-      status: C('text', { nn: 1, d: 'pending' }), error_message: text(), published_at: C('timestamptz'), created_at: created,
+      status: C('text', { nn: 1, d: 'pending' }), error_message: text(), published_at: C('timestamptz'), created_at: created, reivindicado_em: C('timestamptz'),
     },
     pk: ['id'],
     checks: { media_type: ['IMAGE', 'VIDEO', 'CAROUSEL', 'REELS'], status: ['pending', 'publishing', 'success', 'error'], source: ['manual', 'drive'] },
@@ -48,7 +48,7 @@ const tables = {
       id: uuidPk, feed_post_id: C('uuid', { nn: 1 }), position: C('int', { nn: 1, d: 0 }), media_url: text(), media_path: text(),
       media_type: text(1), thumbnail_data_url: text(), created_at: created,
     },
-    pk: ['id'], fks: [['feed_post_id', 'feed_posts', 'cascade']], checks: { media_type: ['IMAGE', 'VIDEO'] },
+    pk: ['id'], unique: [['feed_post_id', 'position']], fks: [['feed_post_id', 'feed_posts', 'cascade']], checks: { media_type: ['IMAGE', 'VIDEO'] },
   },
   feed_post_accounts: {
     cols: {

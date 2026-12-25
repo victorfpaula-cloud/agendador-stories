@@ -22,13 +22,13 @@ const numero = (v: unknown) => (typeof v === "number" ? v : undefined);
 export const FERRAMENTAS: Ferramenta[] = [
   {
     name: "panorama",
-    description: "COMECE POR AQUI. Visão geral em uma chamada: todas as contas (com id), resumo de hoje, próximo a sair, erros que precisam de atenção, dias fechados, Feed e Datas especiais a caminho, artes novas e saúde do sistema.",
+    description: "COMECE POR AQUI. Visão geral em uma chamada: todas as contas (com id), resumo de hoje, próximo a sair, erros que precisam de atenção, contas com a conexão caída, dias fechados, Feed e Datas especiais a caminho, artes novas e saúde do sistema (publicacoes_paradas_desde preenchido = nada está saindo).",
     inputSchema: obj({}),
     executar: (a) => panorama(a),
   },
   {
     name: "ver_conta",
-    description: "Tudo de UMA conta em uma chamada, com os ids para editar: Story Engine (categorias e horários), Semana fixa, Datas especiais, Feed agendado, clima, dias fechados, Drive e publicação no Facebook.",
+    description: "Tudo de UMA conta em uma chamada, com os ids para editar: Story Engine (categorias e horários), Semana fixa, Datas especiais, Feed agendado, clima, dias fechados, Drive, publicação no Facebook e se a conexão com o Instagram está boa.",
     inputSchema: obj({ conta_id: CONTA }, ["conta_id"]),
     executar: (a, args) => verConta(a, texto(args.conta_id) ?? ""),
   },
@@ -40,7 +40,7 @@ export const FERRAMENTAS: Ferramenta[] = [
   },
   {
     name: "ver_posts_feed",
-    description: "Posts do Feed no app (agendados, com erro e publicados recentes) com post_id, legenda completa, mídias, contas e motivo do erro. O post_id vale para editar_post_feed e apagar_post_feed.",
+    description: "Posts do Feed no app (agendados, com erro e publicados recentes) com post_id, legenda completa, mídias, contas e motivo do erro. O post_id vale para editar_post_feed, tentar_de_novo e apagar_post_feed; o id das mídias, para mudar a ordem ou trocar uma em editar_post_feed.",
     inputSchema: obj({ conta_id: CONTA_OPCIONAL, status: { type: "string", enum: ["agendado", "erro", "publicado"] } }),
     executar: (a, args) => verPostsFeed(a, { contaId: texto(args.conta_id), status: texto(args.status) }),
   },
@@ -86,7 +86,7 @@ export const FERRAMENTAS: Ferramenta[] = [
   },
   {
     name: "ver_erros",
-    description: "Erros recentes que precisam de atenção (publicações que falharam nas contas ativas), com o motivo.",
+    description: "Erros recentes que precisam de atenção (publicações que falharam nas contas ativas), com o motivo, os ids e pode_tentar_de_novo (ver tentar_de_novo). conexoes_caidas = contas que não publicam mais até reconectar_conta, vistas na conferência diária antes de algo falhar.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     executar: (a) => verErros(a),
   },
@@ -116,7 +116,7 @@ export const FERRAMENTAS: Ferramenta[] = [
   },
   {
     name: "ver_stories_datas_especiais",
-    description: "Stories de Datas especiais agendados de uma conta (e dos últimos 3 dias), agrupados por agendamento, com grupo_id, hora, dias, status, se sai mesmo com dia fechado e a URL da mídia. O grupo_id vale para editar_story_data_especial e apagar_story_data_especial.",
+    description: "Stories de Datas especiais agendados de uma conta (e dos últimos 3 dias), agrupados por agendamento, com grupo_id, hora, dias, status, se sai mesmo com dia fechado e a URL da mídia. O grupo_id vale para editar_story_data_especial, tentar_de_novo e apagar_story_data_especial.",
     inputSchema: { type: "object", properties: { conta_id: { type: "string", description: "Id, nome ou @ da conta." } }, required: ["conta_id"], additionalProperties: false },
     executar: (a, args) => verStoriesDatasEspeciais(a, texto(args.conta_id) ?? ""),
   },

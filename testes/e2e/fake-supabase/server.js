@@ -18,7 +18,7 @@ let objects = new Map(); // "bucket/path" -> {bytes, mimetype, created_at, updat
 let signedTokens = new Map();
 const log = []; let seq = 0;
 const pgErrors = [];
-let falhas = []; // falhas provocadas: {path, status, body, times}
+let falhas = []; // falhas provocadas: {path, status, body, times}; com `antes` {tabela, id, patch}, em vez de falhar, muda a linha logo antes da chamada (corrida)
 
 async function loadFixtures() {
   const fx = await build();
@@ -115,6 +115,7 @@ function restRoute(req, res, u, body) {
     try {
       const out = engine.rpc(fn, args);
       if (out === null) return send(res, 200, 'null', { 'Content-Type': 'application/json' });
+      if (typeof out !== 'object') return send(res, 200, JSON.stringify(out), { 'Content-Type': 'application/json' }); // scalar function
       if (wantObject) { if (out.length !== 1) throw single406(out.length); return send(res, 200, out[0]); }
       return send(res, 200, out);
     } catch (e) { engine.restore(snap); return pgFail(res, e); }
@@ -317,11 +318,11 @@ async function adminRoute(req, res, u, body) {
   if (p === '/reset' && req.method === 'POST') { await loadFixtures(); return send(res, 200, { ok: true }); }
   // Provoca falhas nas próximas chamadas a um caminho (times = quantas; body = corpo do erro)
   if (p === '/fail') { falhas = JSON.parse(body.toString()); return send(res, 200, { ok: true }); }
-  // Muda ou insere linhas direto, sem passar pelas regras: {id, patch} ou {row}
+  // Muda ou insere linhas direto, sem passar pelas regras: {id, patch} ou {row}. `chave` = nome da coluna, quando não é "id".
   if (p.startsWith('/set/')) {
     const t = p.slice(5), j = JSON.parse(body.toString());
     if (j.row) { const r = engine.buildRow(t, j.row); engine.db[t].push(r); return send(res, 200, r); }
-    const r = engine.db[t].find((x) => x.id === j.id); if (!r) return send(res, 404, {}); Object.assign(r, j.patch); return send(res, 200, r);
+    const r = engine.db[t].find((x) => x[j.chave || 'id'] === j.id); if (!r) return send(res, 404, {}); Object.assign(r, j.patch); return send(res, 200, r);
   }
   if (p === '/log') { const since = Number(u.searchParams.get('since') || 0); return send(res, 200, log.filter((l) => l.seq > since)); }
   if (p === '/errors') { const since = Number(u.searchParams.get('since') || 0); return send(res, 200, pgErrors.filter((e) => e.t > since)); }
@@ -343,7 +344,7 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     if (u.pathname.startsWith('/__admin')) return await adminRoute(req, res, u, body);
     const f = falhas.find((x) => x.times > 0 && u.pathname.startsWith(x.path) && (!x.method || x.method === req.method));
-    if (f) { f.times--; return send(res, f.status, f.body); }
+    if (f) { f.times--; if (!f.antes) return send(res, f.status, f.body); Object.assign(engine.db[f.antes.tabela].find((x) => x.id === f.antes.id), f.antes.patch); }
     if (u.pathname.startsWith('/auth/v1')) return authRoute(req, res, u, body);
     if (u.pathname.startsWith('/rest/v1')) return restRoute(req, res, u, body);
     if (u.pathname.startsWith('/storage/v1')) return await storageRoute(req, res, u, body);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MENSAGEM_DIA_FECHADO } from "@/lib/diasFechados";
 import { MAX_DIAS_PERIODO, dataExiste, diasDoPeriodo } from "@/lib/periodo";
+import { COLUNAS_DO_UNICO } from "@/lib/storyUnico";
 
 type Admin = ReturnType<typeof createAdminClient>;
 type Linha = {
@@ -18,7 +19,6 @@ type Linha = {
   ignora_dia_fechado: boolean;
 };
 
-const COLUNAS_DA_TELA = "id, grupo_id, dia, scheduled_at, status, error_message, media_url, media_type, ignora_dia_fechado";
 // O que sai no próximo minuto (ou já passou da hora) está na mão do motor: não se mexe.
 const FOLGA_MS = 60_000;
 
@@ -126,9 +126,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { grupoId: s
     const { error } = await admin.from("story_unico_posts").delete().in("id", tirar.map((l) => l.id)).eq("status", "pending");
     if (error) return erro(error.message, 500);
   }
-  if (media && modelo.media_path && modelo.media_path !== media.path) await limparArquivo(admin, params.grupoId, modelo.media_path);
+  if (media && modelo.media_path && modelo.media_path !== media.path) await limparArquivo(admin, modelo.media_path);
 
-  const { data: linhas } = await admin.from("story_unico_posts").select(COLUNAS_DA_TELA).eq("grupo_id", params.grupoId).order("dia");
+  const { data: linhas } = await admin.from("story_unico_posts").select(COLUNAS_DO_UNICO).eq("grupo_id", params.grupoId).order("dia");
   return NextResponse.json({ linhas: linhas ?? [] });
 }
 
@@ -147,14 +147,14 @@ export async function DELETE(req: NextRequest, { params }: { params: { grupoId: 
     if (error) return erro(error.message, 500);
   }
   const arquivos = new Set((pendentes ?? []).map((p) => p.media_path as string | null).filter((p): p is string => !!p));
-  for (const path of Array.from(arquivos)) await limparArquivo(admin, params.grupoId, path);
+  for (const path of Array.from(arquivos)) await limparArquivo(admin, path);
   return NextResponse.json({ ok: true });
 }
 
-// Apaga o arquivo quando nenhum dia do agendamento ainda precisa dele. Dia que
-// falhou ainda precisa da arte (o aviso manda publicar à mão).
-async function limparArquivo(admin: Admin, grupoId: string, path: string) {
-  const { data, error } = await admin.from("story_unico_posts").select("status, error_message").eq("grupo_id", grupoId).eq("media_path", path);
+// Apaga o arquivo quando nenhum Story ainda precisa dele. Dia que falhou ainda
+// precisa da arte (dá para tentar de novo).
+async function limparArquivo(admin: Admin, path: string) {
+  const { data, error } = await admin.from("story_unico_posts").select("status, error_message").eq("media_path", path);
   const emUso =
     !!error ||
     ((data ?? []) as { status: string; error_message: string | null }[]).some(
@@ -162,5 +162,5 @@ async function limparArquivo(admin: Admin, grupoId: string, path: string) {
     );
   if (emUso) return;
   await admin.storage.from("story-media").remove([path]);
-  await admin.from("story_unico_posts").update({ media_url: null, media_path: null }).eq("grupo_id", grupoId).eq("media_path", path);
+  await admin.from("story_unico_posts").update({ media_url: null, media_path: null }).eq("media_path", path);
 }

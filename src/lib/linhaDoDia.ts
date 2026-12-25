@@ -334,23 +334,29 @@ export type ItemDeAtencao = {
   miniatura: string | null;
   // Ids para levar direto ao conserto (slot_id, categoria_id, grupo_id ou post_id).
   ref: Record<string, string>;
+  // Feed e data especial que ainda têm o arquivo: dá para mandar de novo.
+  podeTentar: boolean;
+  // A conexão da conta caiu, mas já foi renovada depois desta falha.
+  conexaoRenovada: boolean;
 };
 
 const ERROS_ESPERADOS = ["Conta está pausada", MENSAGEM_DIA_FECHADO];
 export const ehErroEsperado = (msg: string | null | undefined) => !msg || ERROS_ESPERADOS.some((e) => msg.startsWith(e));
 
-export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista: ItemDeAtencao[]; falhou: boolean }> {
+export type ConexaoCaida = { contaId: string; erro: string };
+
+export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista: ItemDeAtencao[]; conexoes: ConexaoCaida[]; falhou: boolean }> {
   const ontem = somarDias(hoje, -1);
   const desdeFeed = new Date(Date.now() - 48 * 3_600_000).toISOString();
 
   const [contasR, logsR, ciclosR, unicosR, feedR, slotsR, categoriasR] = await Promise.all([
-    admin.from("accounts").select("id, is_active, token_obtained_at"),
+    admin.from("accounts").select("id, is_active, token_obtained_at, conexao_erro"),
     admin.from("publish_log").select("slot_id, account_id, scheduled_for, status, error_message").eq("status", "error").gte("scheduled_for", ontem),
     admin.from("story_ciclo_posts").select("id, account_id, category_id, dia, scheduled_at, error_message, media_url").eq("status", "error").gte("dia", ontem),
     admin.from("story_unico_posts").select("id, grupo_id, account_id, dia, scheduled_at, error_message, media_url").eq("status", "error").gte("dia", ontem),
     admin
       .from("feed_posts")
-      .select("id, caption, media_type, scheduled_at, feed_post_media(id, position), feed_post_accounts(id, account_id, status, error_message)")
+      .select("id, caption, media_type, scheduled_at, feed_post_media(id, position, media_url), feed_post_accounts(id, account_id, status, error_message)")
       .gte("scheduled_at", desdeFeed),
     admin.from("schedule_slots").select("id, time_of_day, media_url"),
     admin.from("story_ciclo_categoria").select("id, nome"),
@@ -361,7 +367,7 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
   const slots = new Map(((slotsR.data ?? []) as Linha[]).map((s) => [s.id as string, s]));
   const nomeCategoria = new Map(((categoriasR.data ?? []) as Linha[]).map((c) => [c.id as string, c.nome as string]));
 
-  const lista: ItemDeAtencao[] = [];
+  const lista: Omit<ItemDeAtencao, "conexaoRenovada">[] = [];
 
   for (const l of (logsR.data ?? []) as Linha[]) {
     if (!ativa.has(l.account_id) || ehErroEsperado(l.error_message)) continue;
@@ -376,6 +382,7 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
       erro: l.error_message ?? "Erro ao publicar.",
       miniatura: slot ? urlMiniatura("semana", slot.id, slot.media_url) : null,
       ref: slot ? { slot_id: slot.id } : {},
+      podeTentar: false,
     });
   }
   for (const p of (ciclosR.data ?? []) as Linha[]) {
@@ -390,6 +397,7 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
       erro: p.error_message ?? "Erro ao publicar.",
       miniatura: urlMiniatura("engine", p.id, p.media_url),
       ref: { categoria_id: p.category_id },
+      podeTentar: false,
     });
   }
   for (const u of (unicosR.data ?? []) as Linha[]) {
@@ -404,6 +412,7 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
       erro: u.error_message ?? "Erro ao publicar.",
       miniatura: urlMiniatura("unico", u.id, u.media_url),
       ref: { grupo_id: u.grupo_id },
+      podeTentar: !!u.media_url,
     });
   }
   for (const f of (feedR.data ?? []) as Linha[]) {
@@ -419,19 +428,24 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
         erro: fa.error_message ?? "Erro ao publicar.",
         miniatura: primeiraMidia(f),
         ref: { post_id: f.id },
+        podeTentar: (f.feed_post_media ?? []).length > 0 && (f.feed_post_media as Linha[]).every((m) => m.media_url),
       });
     }
   }
 
   // Conexão que caiu e já foi renovada: não tem mais o que fazer pelos Stories que
-  // falharam antes. Post do feed continua na lista, porque dá para mandar de novo.
+  // falharam antes. Post do feed e data especial de hoje continuam na lista, porque dá
+  // para mandar de novo.
   const renovada = new Map(((contasR.data ?? []) as Linha[]).map((c) => [c.id as string, Date.parse(c.token_obtained_at ?? "")]));
-  const pendentes = lista.filter((a) => {
-    if (a.origem === "feed" || explicarErro(a.erro)?.motivo !== "token_ou_permissao") return true;
+  const pendentes = lista.flatMap((a): ItemDeAtencao[] => {
     const falhouEm = Date.parse(`${a.dia}T${a.hora}:00-03:00`);
-    return !((renovada.get(a.contaId) ?? NaN) > falhouEm);
+    const conexaoRenovada = explicarErro(a.erro)?.motivo === "token_ou_permissao" && (renovada.get(a.contaId) ?? NaN) > falhouEm;
+    const aindaDa = a.podeTentar && (a.origem === "feed" || a.dia === hoje);
+    return conexaoRenovada && !aindaDa ? [] : [{ ...a, conexaoRenovada }];
   });
 
   pendentes.sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
-  return { lista: pendentes.slice(0, 20), falhou };
+  // A conferência diária pega a queda antes de qualquer Story falhar.
+  const conexoes = ((contasR.data ?? []) as Linha[]).filter((c) => c.is_active && c.conexao_erro).map((c) => ({ contaId: c.id as string, erro: c.conexao_erro as string }));
+  return { lista: pendentes.slice(0, 20), conexoes, falhou };
 }

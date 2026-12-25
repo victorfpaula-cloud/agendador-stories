@@ -8,7 +8,8 @@ import { fetchDoServidor } from "@/lib/supabase/fetchServidor";
 // Agora "/" e "/login" valem só exatos. Tudo em /api/cron/ continua sem
 // sessão porque quem chama é o pg_cron — e cada uma dessas rotas confere o
 // x-cron-secret sozinha.
-const PAGINAS_PUBLICAS = new Set(["/", "/login"]);
+// /api/saude só responde "ok" ou "parado", para o vigia de fora (nada das contas).
+const PAGINAS_PUBLICAS = new Set(["/", "/login", "/api/saude"]);
 // /api/agente/ e /api/mcp: API de leitura para agentes de IA; cada rota confere a
 // chave de acesso (Bearer sb_...) sozinha. São só leitura.
 const PREFIXOS_PUBLICOS = ["/api/cron/", "/api/agente/", "/api/mcp"];

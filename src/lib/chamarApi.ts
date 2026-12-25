@@ -1,9 +1,9 @@
 // Chamada às rotas do próprio app, a partir das telas. Trata os casos em que a
 // resposta não é o JSON esperado (ex.: a sessão expirou e o servidor devolveu a
 // página de login): sem isso a tela ficava travada em "Salvando…" sem avisar nada.
-// Em erro, lança ErroDaApi com a mensagem em português e o código da resposta.
+// Em erro, lança ErroDaApi com a mensagem em português, o código e o corpo da resposta.
 export class ErroDaApi extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public dados: Record<string, unknown> = {}) {
     super(message);
   }
 }
@@ -28,7 +28,7 @@ export async function chamarApi(input: string, init?: RequestInit): Promise<any>
     throw new Error("O servidor respondeu de um jeito inesperado. Atualize a página e tente de novo.");
   }
 
-  if (!res.ok) throw new ErroDaApi(json?.erro || "Ocorreu um erro. Tente novamente.", res.status);
+  if (!res.ok) throw new ErroDaApi(json?.erro || "Ocorreu um erro. Tente novamente.", res.status, json ?? {});
   return json;
 }
 

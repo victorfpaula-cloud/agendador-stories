@@ -1,9 +1,9 @@
 import { normalizarColaboradores } from "@/lib/colaboradores";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { FeedMediaType, MediaType } from "@/types/database";
-import { ajustarArquivoFeed } from "@/lib/feedProporcao";
 import { COLUNAS_DO_POST } from "@/lib/feed";
+import { ajustarMidias, apagarArquivosSemUso, erroDasMidias, tipoDoPost, type MidiaEnviada } from "@/lib/feedMidias";
+import { erroDaLegenda } from "@/lib/legenda";
 
 export const maxDuration = 60;
 
@@ -19,6 +19,10 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
 
   const caption = String(body?.caption ?? "");
+  const erroLegenda = erroDaLegenda(caption);
+  if (erroLegenda) {
+    return NextResponse.json({ erro: erroLegenda }, { status: 400 });
+  }
   // Colaboradores (collab): @ de até 3 contas convidadas na hora de publicar.
   const { lista: colaboradores, erro: erroColab } = normalizarColaboradores(body?.colaboradores);
   if (erroColab) {
@@ -31,8 +35,8 @@ export async function POST(req: NextRequest) {
   const accountIds: string[] = Array.isArray(body?.accountIds)
     ? body.accountIds.filter((x: unknown) => typeof x === "string" && x)
     : [];
-  const mediaItems: { url?: string; path?: string; mediaType?: MediaType; thumbnailDataUrl?: string | null }[] =
-    Array.isArray(body?.media) ? body.media : [];
+  // Post novo só tem mídia nova: `id` (a que já está guardada) só vale na edição.
+  const mediaItems: MidiaEnviada[] = (Array.isArray(body?.media) ? body.media : []).map((m: MidiaEnviada | null) => ({ ...m, id: undefined }));
 
   if (accountIds.length === 0) {
     return NextResponse.json({ erro: "Escolha ao menos uma conta." }, { status: 400 });
@@ -43,17 +47,9 @@ export async function POST(req: NextRequest) {
   if (!publicarAgora && new Date(scheduledAt).getTime() <= Date.now()) {
     return NextResponse.json({ erro: "A data/horário do agendamento precisa ser no futuro." }, { status: 400 });
   }
-  if (mediaItems.length === 0) {
-    return NextResponse.json({ erro: "Envie ao menos uma foto ou vídeo antes de agendar." }, { status: 400 });
-  }
-  if (mediaItems.length > 10) {
-    return NextResponse.json({ erro: "Carrossel aceita no máximo 10 arquivos." }, { status: 400 });
-  }
-  if (mediaItems.some((m) => !m.url || !m.path || !m.mediaType)) {
-    return NextResponse.json(
-      { erro: "Um ou mais arquivos enviados ficaram incompletos — tente enviar de novo." },
-      { status: 400 }
-    );
+  const erroMidias = erroDasMidias(mediaItems);
+  if (erroMidias) {
+    return NextResponse.json({ erro: erroMidias }, { status: 400 });
   }
 
   const { data: contasEncontradas } = await admin.from("accounts").select("id").in("id", accountIds);
@@ -61,27 +57,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ erro: "Uma ou mais contas selecionadas não foram encontradas." }, { status: 404 });
   }
 
-  // Tipo decidido só pela quantidade/tipo de arquivo: 1 vídeo vira Reels,
-  // 1 foto vira post normal, 2 ou mais (qualquer mistura) vira carrossel.
-  const mediaType: FeedMediaType =
-    mediaItems.length > 1 ? "CAROUSEL" : mediaItems[0].mediaType === "VIDEO" ? "REELS" : "IMAGE";
-
-  // Foto fora de 4:5 vira 4:5 centralizada, sem bordas (ver feedProporcao.ts).
-  for (const m of mediaItems) {
-    if (m.mediaType !== "IMAGE" || !m.path) continue;
-    const ajustado = await ajustarArquivoFeed(admin, m.path, mediaItems.length > 1);
-    if (ajustado) {
-      m.url = ajustado.url;
-      m.path = ajustado.path;
-    }
-  }
+  const mediaType = tipoDoPost(mediaItems);
+  const { antigos, novos } = await ajustarMidias(admin, mediaItems, mediaType === "CAROUSEL");
 
   try {
     const { data: post, error: erroPost } = await admin
       .from("feed_posts")
       .insert({
         caption,
-        scheduled_at: scheduledAt,
+        // "Publicar agora" só entra na fila no fim, já com mídias e contas gravadas:
+        // o motor podia pegar o post pela metade.
+        scheduled_at: publicarAgora ? new Date(Date.now() + 10 * 60_000).toISOString() : scheduledAt,
         media_type: mediaType,
         share_to_feed: mediaType === "REELS", // Reels sempre aparece no feed também — sem precisar escolher
         colaboradores,
@@ -124,6 +110,17 @@ export async function POST(req: NextRequest) {
       throw new Error(erroContas.message);
     }
 
+    if (publicarAgora) {
+      const { error: erroAgora } = await admin.from("feed_posts").update({ scheduled_at: new Date().toISOString() }).eq("id", post.id);
+      if (erroAgora) {
+        await admin.from("feed_posts").delete().eq("id", post.id);
+        throw new Error(erroAgora.message);
+      }
+    }
+
+    // Post gravado: os originais das fotos cortadas não servem mais.
+    await apagarArquivosSemUso(admin, antigos);
+
     const { data: postCompleto, error: erroFetch } = await admin
       .from("feed_posts")
       .select(COLUNAS_DO_POST)
@@ -136,6 +133,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ post: postCompleto });
   } catch (err) {
+    // Os arquivos enviados continuam lá, para tentar de novo com os mesmos.
+    await apagarArquivosSemUso(admin, novos);
     const msg = err instanceof Error ? err.message : "Erro ao agendar a publicação.";
     return NextResponse.json({ erro: msg }, { status: 500 });
   }

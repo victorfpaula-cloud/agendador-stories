@@ -31,7 +31,7 @@ export default async function ContasPage({
   ] = await Promise.all([
     admin
       .from("accounts")
-      .select("id, name, page_id, ig_user_id, ig_username, is_active, token_obtained_at, avatar_url, avatar_atualizado_em, created_at, cross_post_facebook, cross_post_facebook_stories")
+      .select("id, name, page_id, ig_user_id, ig_username, is_active, token_obtained_at, avatar_url, avatar_atualizado_em, created_at, cross_post_facebook, cross_post_facebook_stories, conexao_erro")
       .order("name", { ascending: true }),
     admin.from("schedule_slots").select("id, account_id").eq("day_of_week", diaSemanaIso).eq("is_active", true),
     admin.from("publish_log").select("account_id, slot_id, status").eq("scheduled_for", dataISO),

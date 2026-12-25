@@ -1,0 +1,63 @@
+# Vigia de fora: de 30 em 30 minutos confere se o Social Base está no ar e publicando.
+# Se parou, abre um aviso (issue) marcando o dono e o GitHub manda e-mail; quando volta,
+# fecha o aviso sozinho. Só lê /api/saude, que responde "ok" ou qual é o problema:
+# nenhum dado das contas passa por aqui, e nada é publicado.
+name: Vigia
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  issues: write
+  actions: write
+
+concurrency:
+  group: vigia
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      DONO: ${{ github.repository_owner }}
+      SITE: https://agendador-stories2.vercel.app
+    steps:
+      - name: Conferir e avisar
+        run: |
+          set -u
+          conferir() { curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$SITE/api/saude" || true; }
+
+          # Uma falha sozinha pode ser só da rede: confirma mais duas vezes, em 4 minutos.
+          codigo=$(conferir)
+          for espera in 60 180; do
+            [ "$codigo" = 200 ] && break
+            sleep "$espera"
+            codigo=$(conferir)
+          done
+          echo "Resposta: $codigo"
+
+          # Já tem aviso aberto? Vale só o que foi aberto por este vigia.
+          aberto=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq '[.[] | select(.user.login == "github-actions[bot]" and (.title | startswith("Vigia: ")))][0].number // empty')
+          if [ "$codigo" != 200 ] && [ -z "$aberto" ]; then
+            if [ "$codigo" = 503 ]; then
+              titulo="Vigia: as publicações automáticas pararam"
+              texto="O Social Base está no ar, mas as publicações automáticas não estão rodando."
+            else
+              titulo="Vigia: o Social Base está fora do ar"
+              texto="O Social Base não respondeu em três tentativas seguidas."
+            fi
+            gh api "repos/$REPO/issues" -f title="$titulo" \
+              -f body="@$DONO $texto Enquanto isso, nada sai no Instagram. Este aviso fecha sozinho quando voltar." --jq '.html_url'
+          elif [ "$codigo" = 200 ] && [ -n "$aberto" ]; then
+            gh api "repos/$REPO/issues/$aberto/comments" -f body="Voltou ao normal." --jq '.html_url'
+            gh api -X PATCH "repos/$REPO/issues/$aberto" -f state=closed --jq '.state'
+          fi
+
+          # O GitHub desliga agendamentos de repositório parado há 60 dias: religa uma vez por dia.
+          if [ "$(date -u +%H)" = 06 ]; then
+            gh api -X PUT "repos/$REPO/actions/workflows/vigia.yml/enable"
+          fi

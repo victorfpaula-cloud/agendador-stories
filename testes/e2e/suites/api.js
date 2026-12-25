@@ -309,6 +309,18 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
       const [l] = await doGrupo(g1); await ctx.set('story_unico_posts', { id: l.id, patch: { scheduled_at: new Date(Date.now() + 20000).toISOString() } }); hasErro(await editar(g1, { hora: '23:00' }), 409);
       await del(g1); await del(g2);
     });
+    await check('POST story-unico/[grupo]/tentar-de-novo: o dia com erro volta para hoje; os outros dias ficam', async () => {
+      const g = (await create({ dias: 2 }, 171)).json.linhas[0].grupo_id; const [a, b] = await doGrupo(g); const tentar = (corpo, id = g) => ctx.post(`/api/story-unico/${id}/tentar-de-novo`, corpo); const hoje = sp().dataISO, ontem = addDays(hoje, -1);
+      const falhar = (msg, extra = {}) => ctx.set('story_unico_posts', { id: a.id, patch: { status: 'error', dia: ontem, scheduled_at: new Date(Date.now() - 864e5).toISOString(), tentativas: 3, error_message: msg, reivindicado_em: new Date(Date.now() - 864e5).toISOString(), ...extra } });
+      hasErro(await tentar({ dia: a.dia }), 409); await falhar('falhou'); hasErro(await tentar({}), 400); hasErro(await tentar({ dia: 'ontem' }), 400); hasErro(await tentar({ dia: addDays(hoje, -9) }), 404); hasErro(await tentar({ dia: ontem }, NOT_FOUND_UUID), 404);
+      const r = await tentar({ dia: ontem }); ok(r); eq(r.json.linhas.length, 2); let [x, y] = await doGrupo(g);
+      eq([x.id, x.dia, x.status, x.tentativas, x.error_message, x.reivindicado_em], [a.id, hoje, 'pending', 0, null, null]); assert(Math.abs(Date.parse(x.scheduled_at) - Date.now()) < 60000, 'now'); eq([y.id, y.dia, Date.parse(y.scheduled_at)], [b.id, b.dia, Date.parse(b.scheduled_at)], 'the other day is untouched');
+      await falhar('A execução travou no meio. Confira no Instagram.'); let t = await tentar({ dia: ontem }); hasErro(t, 409); eq(t.json.precisaConfirmar, true); ok(await tentar({ dia: ontem, confirmar: true }));
+      await falhar('falhou', { media_url: null, media_path: null }); t = await tentar({ dia: ontem }); hasErro(t, 409); includes(t.json.erro, 'não está mais guardada'); await falhar('falhou', { media_url: a.media_url, media_path: a.media_path });
+      await ctx.set('accounts', { id: a.account_id, patch: { is_active: false } }); t = await tentar({ dia: ontem }); hasErro(t, 409); includes(t.json.erro, 'pausada'); await ctx.set('accounts', { id: a.account_id, patch: { is_active: true } });
+      ok(await ctx.post(`/api/accounts/${a.account_id}/dias-fechados`, { dia: hoje })); t = await tentar({ dia: ontem }); hasErro(t, 409); includes(t.json.erro, 'fechado'); await falhar('falhou', { ignora_dia_fechado: true }); ok(await tentar({ dia: ontem })); ok(await ctx.del(`/api/accounts/${a.account_id}/dias-fechados?dia=${hoje}`));
+      await falhar('falhou'); await ctx.set('story_unico_posts', { id: b.id, patch: { dia: hoje } }); t = await tentar({ dia: ontem }); hasErro(t, 409); includes(t.json.erro, 'já tem outro Story'); assert(await ctx.storageHas('story-media', a.media_path), 'art kept'); await del(g);
+    });
     await check('DELETE story-unico ?dia=: tira só aquele dia', async () => {
       const g = (await create({ dias: 3 }, 70)).json.linhas[0].grupo_id; ok(await ctx.del(`/api/story-unico/${g}?dia=${futureDay(4)}`));
       const l = await doGrupo(g); eq(l.map((x) => x.dia), [futureDay(3), futureDay(5)]); assert(await ctx.storageHas('story-media', l[0].media_path), 'art kept for the other days');
@@ -390,6 +402,77 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
       const id = created[2]; await ctx.set('feed_posts', { id, patch: { status: 'publishing' } });
       hasErro(await ctx.patch(`/api/feed-posts/${id}`, { caption: 'Tarde demais', scheduledAt: new Date(Date.now() + 5 * 86400000).toISOString(), accountIds: [ACTIVE] }), 400);
       eq((await ctx.dump('feed_posts')).find((p) => p.id === id).caption, 'Só o texto'); await ctx.set('feed_posts', { id, patch: { status: 'pending' } });
+    });
+    // ---- mídias, post com erro e "tentar de novo"
+    const do_ = (t, id) => ctx.dump(t).then((l) => l.filter((x) => x.feed_post_id === id));
+    const midiasDe = async (id) => (await do_('feed_post_media', id)).sort((a, b) => a.position - b.position);
+    const postDe = async (id) => (await ctx.dump('feed_posts')).find((p) => p.id === id);
+    const editar = (id, extra = {}) => ctx.patch(`/api/feed-posts/${id}`, { caption: 'Com outra mídia', scheduledAt: new Date(Date.now() + 5 * 86400000).toISOString(), accountIds: [ACTIVE], colaboradores: [], ...extra });
+    const novo = async (extra, seed) => { const r = await ctx.post('/api/feed-posts', await mk(extra, seed)); ok(r); return r.json.post.id; };
+    const quadrada = async (seed) => { const up = await ctx.upload('feed-media', 'manual', `q${seed}.png`, SQUARE_PNG(seed)); return { url: up.url, path: up.path, mediaType: 'IMAGE' }; };
+    const guardado = (p) => ctx.storageHas('feed-media', p);
+    const comErro = async (id, msg, contas) => { await ctx.set('feed_posts', { id, patch: { status: 'error', error_message: 'x', scheduled_at: new Date(Date.now() - 864e5).toISOString(), reivindicado_em: new Date(Date.now() - 864e5).toISOString() } }); for (const a of await do_('feed_post_accounts', id)) if (!contas || contas.includes(a.account_id)) await ctx.set('feed_post_accounts', { id: a.id, patch: { status: 'error', tentativas: 3, error_message: msg } }); };
+    await check('PATCH feed-posts media: muda a ordem, tira uma e entra outra; ids mantidos e só o arquivo tirado some', async () => {
+      const id = await novo({ media: [await feedMedia(101), await feedMedia(102), await feedMedia(103)] }); const [a, b, c] = await midiasDe(id); const nova = await feedMedia(104);
+      const r = await editar(id, { media: [{ id: c.id }, nova, { id: a.id }] }); ok(r); const l = await midiasDe(id);
+      eq(l.map((m) => [m.position, m.id === c.id, m.id === a.id, m.media_path]), [[0, true, false, c.media_path], [1, false, false, nova.path], [2, false, true, a.media_path]]);
+      eq([await guardado(a.media_path), await guardado(b.media_path), await guardado(c.media_path), await guardado(nova.path)], [true, false, true, true]); assert(l[1].thumbnail_data_url, 'new one keeps its thumbnail');
+      eq(r.json.post.feed_post_media.map((m) => m.position).sort(), [0, 1, 2]); eq((await postDe(id)).media_type, 'CAROUSEL'); ok(await ctx.del(`/api/feed-posts/${id}`));
+    });
+    await check('PATCH feed-posts media: foto -> carrossel (corta a quadrada) -> Reels -> foto; sem `media` nada muda', async () => {
+      const q = await quadrada(111); const id = await novo({ media: [q] }); const [m] = await midiasDe(id); eq(m.media_path, q.path, 'a single square photo is kept as it is');
+      ok(await editar(id)); eq((await midiasDe(id)).map((x) => [x.id, x.media_path]), [[m.id, q.path]], 'no media in the body');
+      ok(await editar(id, { media: [{ id: m.id }, await feedMedia(112)] })); let l = await midiasDe(id); eq([(await postDe(id)).media_type, l.length, l[0].id], ['CAROUSEL', 2, m.id]); assert(l[0].media_path !== q.path && (await guardado(l[0].media_path)), 'cropped to 4:5'); assert(!(await guardado(q.path)), 'old square file removed');
+      const v = await ctx.upload('feed-media', 'manual', 'v9.mp4', FAKE_MP4(), 'video/mp4'); ok(await editar(id, { media: [{ url: v.url, path: v.path, mediaType: 'VIDEO' }] })); let p = await postDe(id); eq([p.media_type, p.share_to_feed, (await midiasDe(id)).length], ['REELS', true, 1]);
+      ok(await editar(id, { media: [await feedMedia(113)] })); p = await postDe(id); eq([p.media_type, p.share_to_feed], ['IMAGE', false]); assert(!(await guardado(v.path)), 'video removed'); ok(await ctx.del(`/api/feed-posts/${id}`));
+    });
+    await check('PATCH feed-posts media: lista ruim -> 400 e nada muda (vazia, 11, id de outro post, repetido, incompleta)', async () => {
+      const id = await novo({ media: [await feedMedia(121), await feedMedia(122)] }), outro = await novo({}, 123); const antes = await midiasDe(id), alheia = (await midiasDe(outro))[0]; const f = await feedMedia(124);
+      for (const media of [[], 'x', Array.from({ length: 11 }, () => f), [{ id: antes[0].id }, { id: alheia.id }], [{ id: antes[0].id }, { id: antes[0].id }], [{ url: f.url }], [{ url: f.url, path: f.path, mediaType: 'GIF' }], [null]]) hasErro(await editar(id, { media }), 400);
+      eq((await midiasDe(id)).map((m) => [m.id, m.media_path]), antes.map((m) => [m.id, m.media_path])); eq((await postDe(id)).caption, 'Legenda de teste'); eq((await midiasDe(outro)).length, 1);
+      for (const m of antes) assert(await guardado(m.media_path), 'files untouched'); for (const x of [id, outro]) ok(await ctx.del(`/api/feed-posts/${x}`));
+    });
+    await check('arquivo usado por dois posts só some quando o último sai', async () => {
+      const m = await feedMedia(131); const a = await novo({ media: [m] }), b = await novo({ media: [m] });
+      ok(await ctx.del(`/api/feed-posts/${a}`)); assert(await guardado(m.path), 'still used by the other post'); ok(await editar(b, { media: [await feedMedia(132)] })); assert(!(await guardado(m.path)), 'nobody uses it anymore'); ok(await ctx.del(`/api/feed-posts/${b}`));
+    });
+    await check('legenda: 2.200 caracteres passam (emoji conta 1), 2.201 -> 400 na criação e na edição', async () => {
+      const id = await novo({ caption: 'a'.repeat(2199) + '🎂' }); hasErro(await ctx.post('/api/feed-posts', await mk({ caption: 'a'.repeat(2201) })), 400);
+      const r = await editar(id, { caption: 'b'.repeat(2201) }); hasErro(r, 400); includes(r.json.erro, '2.200'); assert((await postDe(id)).caption.startsWith('a'), 'nothing saved'); ok(await ctx.del(`/api/feed-posts/${id}`));
+    });
+    await check('PATCH feed-posts: post com erro volta para a fila (com data ou agora); travado só com confirmação', async () => {
+      const id = await novo({ accountIds: [ACTIVE, U(2)] }); await comErro(id, 'falhou');
+      hasErro(await editar(id, { scheduledAt: undefined }), 400); ok(await editar(id, { accountIds: [ACTIVE, U(2)] })); let p = await postDe(id); eq([p.status, p.error_message, p.reivindicado_em], ['pending', null, null]);
+      eq((await do_('feed_post_accounts', id)).map((a) => [a.status, a.tentativas, a.error_message]), [['pending', 0, null], ['pending', 0, null]]);
+      await comErro(id, 'A execução travou no meio. Confira no Instagram se saiu e, se não saiu, publique manualmente.', [U(2)]);
+      const r = await editar(id, { publicarAgora: true, scheduledAt: undefined, accountIds: [ACTIVE, U(2)] }); hasErro(r, 409); eq(r.json.precisaConfirmar, true); eq((await postDe(id)).status, 'error');
+      ok(await editar(id, { publicarAgora: true, scheduledAt: undefined, accountIds: [ACTIVE, U(2)], confirmar: true })); p = await postDe(id); eq(p.status, 'pending'); assert(Math.abs(Date.parse(p.scheduled_at) - Date.now()) < 60000, 'now'); ok(await ctx.del(`/api/feed-posts/${id}`));
+    });
+    await check('PATCH feed-posts: arquivo que não existe mais -> 409 até escolher outro', async () => {
+      const id = await novo({}, 141); await comErro(id, 'falhou'); const [m] = await midiasDe(id); await ctx.set('feed_post_media', { id: m.id, patch: { media_url: null, media_path: null } });
+      hasErro(await editar(id), 409); hasErro(await editar(id, { media: [{ id: m.id }] }), 409); const t = await ctx.post(`/api/feed-posts/${id}/tentar-de-novo`, {}); hasErro(t, 409); includes(t.json.erro, 'não está mais guardado');
+      ok(await editar(id, { media: [await feedMedia(142)] })); eq((await postDe(id)).status, 'pending'); ok(await ctx.del(`/api/feed-posts/${id}`));
+    });
+    const tentarFeed = (id, b = {}) => ctx.post(`/api/feed-posts/${id}/tentar-de-novo`, b);
+    await check('POST feed-posts/[id]/tentar-de-novo: volta para a fila agora; conta em que já saiu não muda; de novo -> 409', async () => {
+      const id = await novo({ accountIds: [ACTIVE, U(2)] }); const saiu = (await do_('feed_post_accounts', id)).find((a) => a.account_id === ACTIVE);
+      await ctx.set('feed_post_accounts', { id: saiu.id, patch: { status: 'success', ig_media_id: '77', tentativas: 1 } }); await comErro(id, '(#190) Error validating access token', [U(2)]);
+      const r = await tentarFeed(id); ok(r); eq(r.json.aviso, null); assert(r.json.post.feed_post_accounts.every((a) => a.accounts.name), 'returns the whole post');
+      const p = await postDe(id); eq([p.status, p.error_message, p.reivindicado_em], ['pending', null, null]); assert(Math.abs(Date.parse(p.scheduled_at) - Date.now()) < 60000, 'now');
+      const l = await do_('feed_post_accounts', id); eq(l.map((a) => [a.account_id, a.status, a.tentativas, a.error_message]).sort(), [[ACTIVE, 'success', 1, null], [U(2), 'pending', 0, null]].sort());
+      const de_novo = await tentarFeed(id); hasErro(de_novo, 409); includes(de_novo.json.erro, 'já está na fila'); ok(await ctx.del(`/api/feed-posts/${id}`));
+    });
+    await check('tentar-de-novo (Feed): só uma das contas, depois a outra com o post já na fila', async () => {
+      const id = await novo({ accountIds: [ACTIVE, U(2)] }); await comErro(id, 'falhou'); const st = async () => Object.fromEntries((await do_('feed_post_accounts', id)).map((a) => [a.account_id, a.status]));
+      ok(await tentarFeed(id, { accountIds: [U(2)] })); eq(await st(), { [ACTIVE]: 'error', [U(2)]: 'pending' }); hasErro(await tentarFeed(id, { accountIds: [U(2)] }), 409); ok(await tentarFeed(id)); eq(await st(), { [ACTIVE]: 'pending', [U(2)]: 'pending' }); ok(await ctx.del(`/api/feed-posts/${id}`));
+    });
+    await check('tentar-de-novo (Feed): travado pede confirmação; pausada e dia fechado ficam de fora com aviso; 404', async () => {
+      const id = await novo({ accountIds: [ACTIVE, U(2)] }); await comErro(id, 'A execução travou no meio. Confira no Instagram.');
+      let r = await tentarFeed(id); hasErro(r, 409); eq(r.json.precisaConfirmar, true); eq((await postDe(id)).status, 'error');
+      await ctx.set('accounts', { id: U(2), patch: { is_active: false } }); r = await tentarFeed(id, { accountIds: [U(2)], confirmar: true }); hasErro(r, 409); includes(r.json.erro, 'pausada');
+      r = await tentarFeed(id, { confirmar: true }); ok(r); includes(r.json.aviso, 'pausada'); eq((await do_('feed_post_accounts', id)).map((a) => a.status).sort(), ['error', 'pending']); await ctx.set('accounts', { id: U(2), patch: { is_active: true } });
+      await comErro(id, 'falhou'); const hoje = sp().dataISO; ok(await ctx.post(`/api/accounts/${ACTIVE}/dias-fechados`, { dia: hoje })); r = await tentarFeed(id, { accountIds: [ACTIVE] }); hasErro(r, 409); includes(r.json.erro, 'fechado'); eq((await postDe(id)).status, 'error');
+      ok(await ctx.del(`/api/accounts/${ACTIVE}/dias-fechados?dia=${hoje}`)); hasErro(await tentarFeed(NOT_FOUND_UUID), 404); hasErro(await tentarFeed('abc'), 404); ok(await ctx.del(`/api/feed-posts/${id}`));
     });
     await check('DELETE /api/feed-posts/[id]: removes post + media rows + files; also allowed for published posts', async () => {
       const id = created[1]; const media = (await ctx.dump('feed_post_media')).filter((m) => m.feed_post_id === id);

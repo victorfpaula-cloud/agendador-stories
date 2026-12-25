@@ -7,7 +7,7 @@ import { chamarApi, corpoJson } from "@/lib/chamarApi";
 // Ações de conexão da conta: reconectar, pausar/retomar e excluir. É a mesma
 // lógica (e as mesmas confirmações) que ficava nos botões do cartão da lista de
 // contas — só mudou de lugar.
-export default function AcoesDaConta({ contaId, nome, ativaInicial }: { contaId: string; nome: string; ativaInicial: boolean }) {
+export default function AcoesDaConta({ contaId, nome, ativaInicial, conexaoCaiu, conferidaEm }: { contaId: string; nome: string; ativaInicial: boolean; conexaoCaiu: boolean; conferidaEm: string | null }) {
   const router = useRouter();
   const [ativa, setAtiva] = useState(ativaInicial);
   const [carregando, setCarregando] = useState(false);
@@ -46,6 +46,7 @@ export default function AcoesDaConta({ contaId, nome, ativaInicial }: { contaId:
     try {
       await chamarApi(`/api/accounts/${contaId}/reconectar`, { method: "POST" });
       setAviso("Conexão renovada.");
+      router.refresh();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao reconectar a conta.");
     } finally {
@@ -80,7 +81,13 @@ export default function AcoesDaConta({ contaId, nome, ativaInicial }: { contaId:
       >
         <span>
           <span className="block text-sm font-semibold text-ink">Reconectar Instagram</span>
-          <span className="block text-xs text-slate-500">Renova o acesso desta conta</span>
+          {conexaoCaiu ? (
+            <span className="block text-xs font-medium text-red-600">A conexão caiu: nada sai nesta conta até reconectar</span>
+          ) : (
+            <span className="block text-xs text-slate-500">
+              {conferidaEm ? `Conferida em ${new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(conferidaEm)).replace(", ", " às ")}: tudo certo` : "Renova o acesso desta conta"}
+            </span>
+          )}
         </span>
       </button>
       <a

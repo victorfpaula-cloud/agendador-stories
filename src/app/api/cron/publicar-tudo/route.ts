@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { registrarBatimento } from "@/lib/batimento";
 import { registrarSaude } from "@/lib/saudeMotores";
 import { executarPublicarStoriesSemanal } from "@/lib/engines/publicarStoriesSemanal";
 import { executarPublicarFeed } from "@/lib/engines/publicarFeed";
@@ -71,6 +72,7 @@ async function executar(req: NextRequest) {
     "Datas especiais": storiesUnico,
     "Story Weather": storyWeather,
   }, 3);
+  await registrarBatimento(admin, "rodada: publicar-tudo");
 
   return NextResponse.json({ storiesSemanal, feed, storiesCiclo, storiesUnico, storyWeather }, { status: houveFalha ? 500 : 200 });
 }

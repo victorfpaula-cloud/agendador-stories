@@ -11,7 +11,7 @@ const origFetch = globalThis.fetch;
 if (origFetch) {
   globalThis.fetch = function guardedFetch(input, init) {
     let url = '';
-    try { url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url; const h = new URL(url).hostname; const falsa = respostaFalsa(url); if (falsa) return Promise.resolve(falsa); if (h === 'api.resend.com' && process.env.RESEND_API_KEY === 'falsa') { record('fetch', h, url); return Promise.resolve(Response.json({ id: 'falso' })); } if (!LOCAL.has(h)) { record('fetch', h, url); return Promise.reject(new TypeError('e2e-guard: blocked external request to ' + h)); } } catch (e) { if (e instanceof TypeError && /e2e-guard/.test(e.message)) throw e; }
+    try { url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url; const h = new URL(url).hostname; const falsa = respostaFalsa(url, init); if (falsa) return Promise.resolve(falsa); if (!LOCAL.has(h)) { record('fetch', h, url); return Promise.reject(new TypeError('e2e-guard: blocked external request to ' + h)); } } catch (e) { if (e instanceof TypeError && /e2e-guard/.test(e.message)) throw e; }
     return origFetch.apply(this, arguments);
   };
 }
@@ -31,9 +31,51 @@ for (const mod of ['http', 'https']) {
   }
 }
 
+// O teste muda o cenário escrevendo logs/cenario-<porta>.jsonl: {emailFora, acessoGeral: 'morto' | 'sem-exame' | segundos até vencer}.
+const cenario = () => { try { return JSON.parse(fs.readFileSync(LOG.replace('guard-', 'cenario-'), 'utf8')); } catch { return {}; } };
+const chavesDeEmail = new Set();
+const erroDaMeta = (status, error) => Response.json({ error }, { status });
+const MORTO = { message: 'Error validating access token: The session has been invalidated because the user changed the password.', type: 'OAuthException', code: 190, error_subcode: 460 };
+
 // Leituras simuladas (nada sai da máquina): um "arquivo público" e o desempenho do Instagram.
-function respostaFalsa(url) {
+function respostaFalsa(url, init) {
   const u = new URL(url);
+  if (u.hostname === 'api.resend.com' && process.env.RESEND_API_KEY === 'falsa') {
+    if (cenario().emailFora) return Response.json({ message: 'fora do ar' }, { status: 500 });
+    // Igual ao Resend: mesma Idempotency-Key em 24 h não vira outro e-mail.
+    const chave = init.headers['Idempotency-Key'], repetido = !!chave && chavesDeEmail.has(chave); if (chave) chavesDeEmail.add(chave);
+    record(repetido ? 'repetido' : 'email', repetido ? 'resend (repetido)' : u.hostname, JSON.parse(init.body).subject); return Response.json({ id: 'falso' });
+  }
+  if (u.hostname === 'graph.facebook.com' && u.pathname.endsWith('/content_publishing_limit')) {
+    const t = u.searchParams.get('access_token'); record('limite', u.hostname, u.pathname);
+    if (t === 'token-morto' || t === 'token-da-pagina-4') return erroDaMeta(400, MORTO);
+    if (t === 'token-sem-permissao') return erroDaMeta(403, { message: '(#10) Application does not have permission for this action', type: 'OAuthException', code: 10 });
+    if (t === 'token-instavel') return erroDaMeta(500, { message: 'An unexpected error has occurred. Please retry your request later.', type: 'OAuthException', code: 2, is_transient: true });
+    if (t === 'token-bom' || /^token-da-pagina-/.test(t)) return Response.json({ data: [{ quota_usage: 2 }] });
+  }
+  if (u.hostname === 'graph.facebook.com' && u.searchParams.get('access_token') === 'token-falso' && /\/(debug_token|me)$/.test(u.pathname)) {
+    const c = cenario().acessoGeral, exame = u.pathname.endsWith('/debug_token'); record('acesso-geral', u.hostname, u.pathname);
+    if (c === 'sem-exame' && exame) return erroDaMeta(400, { message: '(#100) You must provide an app access token', code: 100 });
+    if (c === 'morto') return exame ? Response.json({ data: { is_valid: false, error: { code: 190, message: MORTO.message } } }) : erroDaMeta(400, MORTO);
+    return Response.json(exame ? { data: { is_valid: true, expires_at: c > 0 ? Math.floor(Date.now() / 1000) + c : 0 } } : { id: '1' });
+  }
+  // Publicar de mentira: só para conta cujo token é "token-publica".
+  const corpo = u.hostname === 'graph.facebook.com' && init && init.body ? new URLSearchParams(String(init.body)) : null;
+  if (corpo && corpo.get('access_token') === 'token-publica') {
+    const publicou = u.pathname.endsWith('/media_publish'); record(publicou ? 'publicou' : 'container', u.hostname, `${u.pathname} ${corpo.get('image_url') || corpo.get('video_url') || corpo.get('children') || corpo.get('creation_id') || ''}`);
+    return Response.json({ id: `${publicou ? 'publicado' : 'container'}-${Math.random().toString(36).slice(2)}` });
+  }
+  if (u.hostname === 'graph.facebook.com' && u.searchParams.get('access_token') === 'token-publica' && u.searchParams.get('fields') === 'status_code') return Response.json({ status_code: 'FINISHED' });
+  // Google Drive de mentira (E2E_DRIVE=1): pasta-mae > "MM - Mês" > "DD" > uma foto e um texto com a legenda.
+  if (process.env.GOOGLE_DRIVE_CLIENT_EMAIL === 'drive@falso' && (u.hostname === 'oauth2.googleapis.com' || u.hostname === 'www.googleapis.com')) {
+    record('drive', u.hostname, u.pathname); if (u.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'drive-falso' });
+    if (u.pathname.endsWith('/export')) return new Response('Legenda do Drive');
+    if (u.searchParams.get('alt') === 'media') return new Response(require('./lib/common').makePng(96, 120, 3), { headers: { 'content-type': 'image/png' } });
+    const dentroDe = /'([^']+)' in parents/.exec(u.searchParams.get('q') || ''); const [, mes, dia] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()).split('-');
+    const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'], pasta = 'application/vnd.google-apps.folder';
+    const conteudo = { 'pasta-mae': [{ id: 'mes', name: `${mes} – ${MESES[mes - 1]}`, mimeType: pasta }], mes: [{ id: 'dia', name: dia, mimeType: pasta }], dia: [{ id: 'foto', name: '1.png', mimeType: 'image/png' }, { id: 'texto', name: 'legenda', mimeType: 'application/vnd.google-apps.document' }] };
+    return Response.json({ files: conteudo[dentroDe && dentroDe[1]] || [] });
+  }
   if (u.hostname === '203.0.113.5') {
     if (u.pathname.endsWith('.txt')) return new Response('oi', { headers: { 'content-type': 'text/plain' } });
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');

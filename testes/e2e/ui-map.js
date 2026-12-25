@@ -165,7 +165,7 @@ module.exports = {
     pubCard: (p, caption) => p.locator('div').filter({ hasText: caption }).filter({ has: p.getByRole('button', { name: 'Editar' }) }).last(),
     pubEditar: (card) => card.getByRole('button', { name: 'Editar', exact: true }),
     pubExcluir: (card) => card.getByRole('button', { name: 'Excluir', exact: true }),
-    pubEditForm: (p) => p.locator('div').filter({ hasText: 'A mídia não dá pra trocar por aqui' }).filter({ has: p.getByRole('button', { name: 'Salvar', exact: true }) }).last(),
+    pubEditForm: (p) => p.getByRole('dialog', { name: 'Editar publicação' }),
     pubEditCaption: (form) => form.getByPlaceholder('Legenda do post (opcional)'),
     pubEditSalvar: (form) => form.getByRole('button', { name: 'Salvar', exact: true }),
 

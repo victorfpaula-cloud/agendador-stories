@@ -13,7 +13,7 @@ export default async function AjustesDaConta({ params }: { params: { id: string 
   const admin = createAdminClient();
   const { data: conta } = await admin
     .from("accounts")
-    .select("id, name, is_active, cross_post_facebook, cross_post_facebook_stories")
+    .select("id, name, is_active, cross_post_facebook, cross_post_facebook_stories, conexao_erro, conexao_verificada_em")
     .eq("id", params.id)
     .maybeSingle();
   if (!conta) notFound();
@@ -54,7 +54,7 @@ export default async function AjustesDaConta({ params }: { params: { id: string 
       </Secao>
 
       <Secao titulo="Conexão">
-        <AcoesDaConta contaId={conta.id} nome={conta.name} ativaInicial={!!conta.is_active} />
+        <AcoesDaConta contaId={conta.id} nome={conta.name} ativaInicial={!!conta.is_active} conexaoCaiu={!!conta.conexao_erro} conferidaEm={conta.conexao_verificada_em} />
       </Secao>
     </div>
   );

@@ -14,12 +14,15 @@ export async function enviarEmail({
   corpo,
   html,
   anexos,
+  chaveUnica,
 }: {
   assunto: string;
   corpo: string;
   html?: string;
   // conteudo em base64 (ver relatório mensal, um PDF por conta)
   anexos?: { nome: string; conteudo: string }[];
+  // Dois pedidos com a mesma chave em 24 h viram um e-mail só (quem garante é o Resend).
+  chaveUnica?: string;
 }) {
   const apiKey = process.env.RESEND_API_KEY;
   const destinatario = process.env.ALERT_EMAIL;
@@ -32,6 +35,7 @@ export async function enviarEmail({
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        ...(chaveUnica ? { "Idempotency-Key": chaveUnica } : {}),
       },
       body: JSON.stringify({
         // Remetente padrão do Resend — funciona sem precisar configurar

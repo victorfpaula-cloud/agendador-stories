@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { COLUNAS_DO_UNICO } from "@/lib/storyUnico";
 import ComoFunciona from "@/components/ui/ComoFunciona";
 import DatasEspeciais, { type UnicoLinha } from "./AgendamentoUnico";
 
@@ -9,13 +10,16 @@ export default async function DatasEspeciaisPage({ params, searchParams }: { par
   const admin = createAdminClient();
 
   // Agendamento Único: dias ainda por sair (ou com erro) de cada agendamento.
-  const { data: unicos } = await admin
-    .from("story_unico_posts")
-    .select("id, grupo_id, dia, scheduled_at, status, error_message, media_url, media_type, ignora_dia_fechado")
-    .eq("account_id", params.id)
-    .in("status", ["pending", "publishing", "error", "success"])
-    .gte("scheduled_at", new Date(Date.now() - 3 * 86_400_000).toISOString())
-    .order("scheduled_at", { ascending: true });
+  const [{ data: unicos }, { data: conta }] = await Promise.all([
+    admin
+      .from("story_unico_posts")
+      .select(COLUNAS_DO_UNICO)
+      .eq("account_id", params.id)
+      .in("status", ["pending", "publishing", "error", "success"])
+      .gte("scheduled_at", new Date(Date.now() - 3 * 86_400_000).toISOString())
+      .order("scheduled_at", { ascending: true }),
+    admin.from("accounts").select("ig_username").eq("id", params.id).maybeSingle(),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -26,6 +30,7 @@ export default async function DatasEspeciaisPage({ params, searchParams }: { par
       <DatasEspeciais
         key={searchParams.novo === "1" ? searchParams.t ?? "novo" : "lista"}
         accountId={params.id}
+        usuario={conta?.ig_username ?? null}
         unicosIniciais={(unicos ?? []) as UnicoLinha[]}
         abrirNovo={searchParams.novo === "1"}
       />

@@ -54,6 +54,27 @@ const caso = async (nome, fn) => {
     const v = (await bom('ver_posts_feed', { conta_id: c.id, status: 'agendado' })).posts.find((x) => x.post_id === id); eq([v.quando, v.midias.length, v.contas.length], [`${dia(5)} 18:00`, 2, 1]);
     await bom('apagar_post_feed', { post_id: id }); sim(!(await dump('feed_posts')).some((x) => x.id === id), 'não apagou');
   });
+  await caso('Feed: trocar fotos e ordem com id + link, sem mexer no resto', async () => {
+    const c = contas.find((x) => x.is_active); const id = (await bom('criar_post_feed', { conta_ids: [c.id], legenda: 'fotos', data_hora: `${dia(5)}T18:00`, midias: [LINK, LINK, LINK] })).post.id;
+    const ver = async () => (await bom('ver_posts_feed', { conta_id: c.id })).posts.find((x) => x.post_id === id); const [a, b, d] = (await ver()).midias; sim(a.id && b.id && d.id, 'sem id das mídias'); const n = (await storage()).length;
+    await bom('editar_post_feed', { post_id: id, midias: [{ id: d.id }, LINK, { id: a.id }] }); const v = await ver(); eq(v.midias.map((m) => [m.id === d.id, m.id === a.id]), [[true, false], [false, false], [false, true]]); eq([v.legenda, v.quando, v.contas.length], ['fotos', `${dia(5)} 18:00`, 1]); eq((await storage()).length, n, 'a que saiu foi apagada');
+    sim((await storage()).some((o) => o.key.startsWith('feed-media/') && v.midias[1].url.endsWith(o.key.split('/').pop())), 'mídia nova no lugar errado'); await ruim('editar_post_feed', { post_id: id, midias: [{ id: a.id }, { id: 'b2000000-0000-4000-8000-000000000001' }] }, /não é desta publicação/); eq((await ver()).midias.length, 3);
+    await bom('editar_post_feed', { post_id: id, publicar_agora: true }); sim(Math.abs(Date.parse((await dump('feed_posts')).find((x) => x.id === id).scheduled_at) - Date.now()) < 60000, 'agora'); await bom('apagar_post_feed', { post_id: id });
+  });
+  await caso('conexão caída e publicações paradas aparecem no panorama, ver_erros e ver_conta', async () => {
+    const a = (await dump('accounts')).find((x) => x.is_active); await post(`${SUPA}/__admin/set/accounts`, { id: a.id, patch: { conexao_erro: 'Error validating access token', conexao_verificada_em: new Date().toISOString() } });
+    const p = await bom('panorama', {}); eq([p.conexoes_caidas.map((c) => c.conta_id), p.publicacoes_paradas_desde], [[a.id], null]); sim(/reconectar_conta/.test(p.conexoes_caidas[0].o_que_fazer), p.conexoes_caidas[0].o_que_fazer); eq((await bom('ver_erros', {})).conexoes_caidas.length, 1);
+    const c = (await bom('ver_conta', { conta_id: a.id })).conta.conexao; eq([c.caiu, /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(c.conferida_em)], [true, true]); await post(`${SUPA}/__admin/set/motor_saude`, { row: { motor: 'rodada: publicar-tudo', atualizado_em: new Date(Date.now() - 40 * 60000).toISOString() } }); sim((await bom('panorama', {})).publicacoes_paradas_desde, 'parado');
+  });
+  await caso('erros: ver_erros traz os ids e tentar_de_novo resolve (Feed e Datas especiais)', async () => {
+    const e = (await bom('ver_erros', {})).erros; const f = e.find((x) => x.post_id), u = e.find((x) => x.grupo_id); sim(f && u, 'sem ids: ' + JSON.stringify(e).slice(0, 300)); eq([f.pode_tentar_de_novo, u.pode_tentar_de_novo], [true, true]); sim(/editar_post_feed/.test(f.erro_detalhado.o_que_fazer), f.erro_detalhado.o_que_fazer);
+    await ruim('editar_post_feed', { post_id: f.post_id, legenda: 'x' }, /data_hora/); const p = (await bom('ver_posts_feed', { status: 'erro' })).posts.find((x) => x.post_id === f.post_id); eq([p.pode_editar, p.pode_tentar_de_novo], [true, true]);
+    await bom('tentar_de_novo', { post_id: f.post_id }); eq((await dump('feed_posts')).find((x) => x.id === f.post_id).status, 'pending'); await ruim('tentar_de_novo', { post_id: f.post_id }, /já está na fila/);
+    const g = (await bom('ver_stories_datas_especiais', { conta_id: u.conta_id })).agendamentos.find((x) => x.grupo_id === u.grupo_id); eq(g.dias.find((x) => x.dia === u.dia).pode_tentar_de_novo, true); await bom('tentar_de_novo', { grupo_id: u.grupo_id, dia: u.dia }); eq((await dump('story_unico_posts')).find((x) => x.grupo_id === u.grupo_id).status, 'pending');
+    await ruim('tentar_de_novo', {}, /post_id/); await ruim('tentar_de_novo', { grupo_id: u.grupo_id }, /post_id/); await ruim('tentar_de_novo', { post_id: f.post_id }, /leitura/, LER); eq((await bom('ver_erros', {})).erros.filter((x) => x.post_id === f.post_id || x.grupo_id === u.grupo_id).length, 0);
+    const id = f.post_id; await post(`${SUPA}/__admin/set/feed_posts`, { id, patch: { status: 'error' } }); const fa = (await dump('feed_post_accounts')).find((x) => x.feed_post_id === id); await post(`${SUPA}/__admin/set/feed_post_accounts`, { id: fa.id, patch: { status: 'error', error_message: 'A execução travou no meio.' } });
+    await ruim('tentar_de_novo', { post_id: id, conta_ids: [contas[0].name] }, /pode ter saído/); await bom('tentar_de_novo', { post_id: id, conta_ids: [contas[0].name], confirmar: true });
+  });
   await caso('Datas especiais: criar com link, duplicado recusado sem deixar arquivo, editar, apagar', async () => {
     const c = contas.find((x) => x.is_active), a = { conta_id: c.id, data: dia(6), hora: '10:00', midia: LINK };
     await bom('agendar_story_data_especial', a); const n = (await storage()).length; await ruim('agendar_story_data_especial', a, /409/); eq((await storage()).length, n, 'arquivos');

@@ -14,7 +14,7 @@ class MetaApiError extends Error {
   }
 }
 
-async function graphFetch(path: string, params: Record<string, string>, method: "GET" | "POST" = "GET") {
+async function graphFetch(path: string, params: Record<string, string>, method: "GET" | "POST" = "GET", limiteMs?: number) {
   const url = new URL(`${GRAPH_BASE}${path}`);
 
   let body: URLSearchParams | undefined;
@@ -29,6 +29,7 @@ async function graphFetch(path: string, params: Record<string, string>, method: 
     body,
     headers: method === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : undefined,
     cache: "no-store",
+    ...(limiteMs ? { signal: AbortSignal.timeout(limiteMs) } : {}),
   });
 
   const json = await res.json().catch(() => null);
@@ -79,7 +80,7 @@ interface PaginaFacebook {
 }
 
 // Todas as Páginas que o token enxerga (a Meta manda de 100 em 100).
-export async function listarPaginasGerenciadas(userAccessToken: string, campos = "id,name,access_token"): Promise<PaginaFacebook[]> {
+export async function listarPaginasGerenciadas(userAccessToken: string, campos = "id,name,access_token", limiteMs?: number): Promise<PaginaFacebook[]> {
   const paginas: PaginaFacebook[] = [];
   let depois: string | undefined;
   for (let volta = 0; volta < 20; volta++) {
@@ -88,12 +89,57 @@ export async function listarPaginasGerenciadas(userAccessToken: string, campos =
       access_token: userAccessToken,
       limit: "100",
       ...(depois ? { after: depois } : {}),
-    });
+    }, "GET", limiteMs);
     paginas.push(...((json.data ?? []) as PaginaFacebook[]));
     depois = json.paging?.next ? json.paging?.cursors?.after : undefined;
     if (!depois) break;
   }
   return paginas;
+}
+
+// ---------- Conferir a conexão (não publica nada) ----------
+
+// "caiu" só quando a Meta diz que o problema é o acesso. Qualquer outra falha (rede,
+// limite, instabilidade) é "sem_resposta": não prova nada, confere de novo depois.
+export type EstadoDoAcesso = { estado: "ok" } | { estado: "caiu" | "sem_resposta"; motivo: string };
+
+const LIMITE_CONFERENCIA_MS = 8_000;
+
+function estadoPeloErro(err: unknown): EstadoDoAcesso {
+  const motivo = err instanceof Error ? err.message : "Erro desconhecido";
+  const { code, error_subcode: sub } = ((err as MetaApiError)?.details ?? {}) as { code?: number; error_subcode?: number };
+  // 190/102 = acesso expirado; 10 e 200-299 = sem permissão; 100/33 = a conta não aparece mais para este acesso.
+  const caiu = code === 190 || code === 102 || code === 10 || (code !== undefined && code >= 200 && code <= 299) || (code === 100 && sub === 33);
+  return { estado: caiu ? "caiu" : "sem_resposta", motivo };
+}
+
+// Esta conta conseguiria publicar agora? Ler o limite de publicações pede as mesmas
+// permissões de publicar.
+export async function conferirAcesso(igUserId: string, pageAccessToken: string): Promise<EstadoDoAcesso> {
+  try {
+    await graphFetch(`/${igUserId}/content_publishing_limit`, { fields: "quota_usage", access_token: pageAccessToken }, "GET", LIMITE_CONFERENCIA_MS);
+    return { estado: "ok" };
+  } catch (err) {
+    return estadoPeloErro(err);
+  }
+}
+
+// O acesso geral (o que conecta e reconecta contas) ainda vale? Diz também quando vence.
+export async function conferirAcessoGeral(token: string): Promise<EstadoDoAcesso & { venceEm?: Date }> {
+  try {
+    const json = await graphFetch("/debug_token", { input_token: token, access_token: token }, "GET", LIMITE_CONFERENCIA_MS);
+    const d = (json?.data ?? {}) as { is_valid?: boolean; expires_at?: number; error?: { message?: string } };
+    if (d.is_valid === false) return { estado: "caiu", motivo: d.error?.message ?? "O acesso não vale mais." };
+    return { estado: "ok", ...(d.expires_at ? { venceEm: new Date(d.expires_at * 1000) } : {}) };
+  } catch {
+    // Nem todo acesso pode examinar a si mesmo: aí basta saber se ele ainda responde.
+    try {
+      await graphFetch("/me", { fields: "id", access_token: token }, "GET", LIMITE_CONFERENCIA_MS);
+      return { estado: "ok" };
+    } catch (err) {
+      return estadoPeloErro(err);
+    }
+  }
 }
 
 async function buscarContaInstagramDaPagina(pageId: string, pageAccessToken: string) {

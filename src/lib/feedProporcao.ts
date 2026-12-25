@@ -54,8 +54,9 @@ export async function ajustarBufferFeed(
   }
 }
 
-// Versão pra arquivo já enviado ao Storage (fluxo manual): baixa, ajusta,
-// grava num caminho novo e remove o original. Devolve null se nada mudou.
+// Versão pra arquivo já enviado ao Storage (fluxo manual): baixa, ajusta e grava
+// num caminho novo. O original continua lá: só pode sair depois que o post estiver
+// gravado (ver feedMidias.ts). Devolve null se nada mudou.
 export async function ajustarArquivoFeed(
   admin: Admin,
   path: string,
@@ -74,7 +75,6 @@ export async function ajustarArquivoFeed(
       upsert: false,
     });
     if (erroUpload) return null;
-    await admin.storage.from("feed-media").remove([path]);
     const { data: pub } = admin.storage.from("feed-media").getPublicUrl(novoPath);
     return { url: pub.publicUrl, path: novoPath };
   } catch {
