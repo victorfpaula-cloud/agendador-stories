@@ -3,12 +3,13 @@
 # Teste falhou = a versão nova não vai pro ar e a que já está no ar continua lá, intacta.
 # Roda numa cópia, com banco falso e sem nenhuma chave de produção (env -i): nada é publicado.
 # Só os grupos sem navegador; os de tela rodam no GitHub (.github/workflows/testes.yml).
-# Emergência: "[pular testes]" na mensagem do commit ou PULAR_TESTES=1 nas variáveis da Vercel.
+# Emergência: "[pular testes]" na PRIMEIRA linha da mensagem do commit (no resto do texto não vale) ou PULAR_TESTES=1 nas variáveis da Vercel.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 GRUPOS=(api robustez muse conexao)
 
-case "${VERCEL_GIT_COMMIT_MESSAGE:-}" in *"[pular testes]"*) PULAR_TESTES=1 ;; esac
+titulo="${VERCEL_GIT_COMMIT_MESSAGE:-}"; titulo="${titulo%%$'\n'*}"
+case "$titulo" in *"[pular testes]"*) PULAR_TESTES=1 ;; esac
 if [ "${PULAR_TESTES:-0}" = 1 ]; then echo "ATENÇÃO: testes pulados de propósito."; exit 0; fi
 
 rodar() { env -i PATH="$PATH" HOME="${HOME:-/tmp}" LANG=C.UTF-8 JUNTOS="$1" SKIP_BUILD="$2" E2E_HORA="${E2E_HORA:-}" ./paralelo.sh "${@:3}"; }

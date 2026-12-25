@@ -129,8 +129,8 @@ Cada envio pro GitHub é testado sozinho, com banco falso e sem publicar nada:
 - **No GitHub** (aba Actions → Testes): os mesmos testes e mais os de tela, no iPhone e no
   computador.
 
-Pra rodar aqui: `testes/e2e/paralelo.sh`. Emergência: `[pular testes]` na mensagem do
-commit. Pra voltar na hora à versão anterior: Vercel → Deployments → ⋯ → **Instant Rollback**.
+Pra rodar aqui: `testes/e2e/paralelo.sh`. Emergência: `[pular testes]` na primeira
+linha da mensagem do commit. Pra voltar na hora à versão anterior: Vercel → Deployments → ⋯ → **Instant Rollback**.
 
 ---
 
