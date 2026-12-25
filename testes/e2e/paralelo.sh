@@ -13,8 +13,9 @@ export REPO_DIR="${REPO_DIR:-$(cd "$E2E/../.." && pwd)}"
 AREA="$E2E/.paralelo"; BASE="$AREA/base"
 SEM_NAVEGADOR=(api robustez muse conexao acesso); COM_NAVEGADOR=(celular computador toque fluxos1 fluxos2)
 if [ $# -gt 0 ]; then GRUPOS=("$@"); else GRUPOS=("${SEM_NAVEGADOR[@]}" "${COM_NAVEGADOR[@]}"); fi
-# Portas da base: cada cópia troca só o último algarismo, então o texto gravado no build não muda de tamanho.
-APP0=3390; SUPA0=54390
+# Portas da base: cada cópia troca só os últimos algarismos, então o texto gravado no build não muda de tamanho.
+# Abaixo de 32768 de propósito: dali para cima o Linux empresta a porta a qualquer conexão de saída, e o banco falso não abre.
+APP0=3390; SUPA0=24390
 mkdir -p "$AREA" "$E2E/logs" "$E2E/results"
 if [ -n "${E2E_HORA:-}" ]; then
   # Sempre para a frente (até 24 h): sessão e chaves de teste nunca parecem vencidas.
