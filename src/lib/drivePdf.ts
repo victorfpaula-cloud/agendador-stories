@@ -8,6 +8,8 @@ export async function extrairTextoPdf(buffer: Buffer): Promise<string> {
   // verdade (dentro do cron), nunca no momento em que o Next.js empacota o
   // projeto pra build.
   const pdfParse = (await import("pdf-parse")).default;
-  const resultado = await pdfParse(buffer);
+  // Uma cópia só dele: este leitor se perde quando o PDF divide a memória com outros dados, o que
+  // o Node 24 faz com quase todo arquivo menor que 32 KB (dava erro e a legenda saía vazia).
+  const resultado = await pdfParse(new Uint8Array(buffer));
   return (resultado.text || "").trim();
 }

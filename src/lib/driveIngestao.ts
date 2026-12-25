@@ -15,6 +15,7 @@ import {
 } from "@/lib/drive";
 import { extrairTextoPdf } from "@/lib/drivePdf";
 import { ajustarBufferFeed } from "@/lib/feedProporcao";
+import { enviarEmail } from "@/lib/email";
 import type { DriveConfig } from "@/types/database";
 
 // Lê a pasta do dia no Google Drive e cria o post automático de uma conta —
@@ -159,17 +160,17 @@ export async function executarLeituraDrive(
     // Legenda: texto do primeiro PDF ou Google Doc encontrado na pasta do
     // dia. Sem nenhum = legenda vazia, não é erro (o post sai sem legenda).
     let caption = "";
-    if (arquivosLegenda.length > 0) {
-      const arquivoLegenda = arquivosLegenda[0];
+    const arquivoLegenda = arquivosLegenda[0];
+    if (arquivoLegenda) {
       try {
         caption =
           arquivoLegenda.mimeType === MIME_GOOGLE_DOC
             ? await lerTextoGoogleDoc(accessToken, arquivoLegenda.id)
             : await extrairTextoPdf(await baixarArquivoDrive(accessToken, arquivoLegenda.id));
-      } catch {
+      } catch (e) {
         // Falha ao ler a legenda não deve impedir o post de sair — melhor
-        // publicar sem legenda do que não publicar nada.
-        caption = "";
+        // publicar sem legenda do que não publicar nada (e avisa, lá embaixo).
+        console.error("[drive] legenda não lida:", e instanceof Error ? e.message : e);
       }
     }
 
@@ -245,7 +246,7 @@ export async function executarLeituraDrive(
     // Confere se a conta configurada ainda existe de verdade (defensivo — a
     // config pode ter sido salva há um tempo e a conta pode ter sido
     // removida desde então).
-    const { data: contaEncontrada } = await admin.from("accounts").select("id").eq("id", accountId).maybeSingle();
+    const { data: contaEncontrada } = await admin.from("accounts").select("id, name").eq("id", accountId).maybeSingle();
 
     if (!contaEncontrada) {
       await admin.from("feed_posts").delete().eq("id", post.id);
@@ -263,7 +264,15 @@ export async function executarLeituraDrive(
       throw new Error(erroContas.message);
     }
 
-    await finalizar("post_criado", `Post criado a partir do Drive (${mediaType}).`, post.id);
+    const semLegenda = arquivoLegenda && !caption ? `Não consegui ler a legenda em "${arquivoLegenda.name}": o post está sem texto.` : "";
+    await finalizar("post_criado", [`Post criado a partir do Drive (${mediaType}).`, semLegenda].filter(Boolean).join(" "), post.id);
+    if (semLegenda) {
+      const hora = new Date(scheduledAt).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+      await enviarEmail({
+        assunto: `Post do Drive sem legenda: ${contaEncontrada.name}`,
+        corpo: `${semLegenda}\n\nEle sai hoje às ${hora}. Se quiser, escreva a legenda antes disso:\n${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/contas/${accountId}/feed?editar=${post.id}`,
+      });
+    }
     return { resultado: "post_criado", postId: post.id };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erro desconhecido.";

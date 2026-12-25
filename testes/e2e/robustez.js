@@ -174,9 +174,15 @@ const destinos = async (p) => (await dump('feed_post_accounts')).filter((a) => a
     const conta = (await dump('drive_config'))[0].account_id; await fetch(`${SUPA}/rest/v1/drive_config?account_id=eq.${conta}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pasta_drive_id: 'pasta-mae', horario_publicacao: '23:59:30' }) });
     await cron('ler-drive'); const p = (await dump('feed_posts')).find((x) => x.source === 'drive'); eq(Date.parse(p.scheduled_at), Date.parse(`${hojeSP()}T23:59:30-03:00`));
   });
-  await caso('Drive: a legenda em PDF é lida, com acentos', async () => {
-    const conta = (await dump('drive_config'))[0].account_id; await fetch(`${SUPA}/rest/v1/drive_config?account_id=eq.${conta}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pasta_drive_id: 'pasta-pdf', horario_publicacao: '23:59:30' }) });
-    await cron('ler-drive'); const p = (await dump('feed_posts')).find((x) => x.source === 'drive'); eq(p.caption, 'Promoção de verão: 20% de desconto até sábado!\nPeça já a sua encomenda, é só chamar no direct.\n#confeitaria #açaí');
+  const lerDrive = async (pasta) => {
+    const conta = (await dump('drive_config'))[0].account_id; await fetch(`${SUPA}/rest/v1/drive_config?account_id=eq.${conta}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pasta_drive_id: pasta, horario_publicacao: '23:59:30' }) });
+    const e = emails(); await cron('ler-drive'); return { post: (await dump('feed_posts')).find((x) => x.source === 'drive'), emails: emails() - e, detalhe: (await dump('drive_execucoes')).pop().detalhe };
+  };
+  await caso('Drive: a legenda em PDF é lida, com acentos (o Node 24 embaralhava os PDFs pequenos)', async () => {
+    for (let i = 0; i < 5; i++) { await reset(); const r = await lerDrive('pasta-pdf'); eq([r.post.caption, r.emails], ['Promoção de verão: 20% de desconto até sábado!\nPeça já a sua encomenda, é só chamar no direct.\n#confeitaria #açaí', 0]); }
+  });
+  await caso('Drive: legenda que não abre não segura o post, e avisa por e-mail', async () => {
+    const r = await lerDrive('pasta-ruim'); eq([r.post.status, r.post.caption, r.emails], ['pending', '', 1]); if (!/legenda\.pdf.*sem texto/.test(r.detalhe)) throw new Error(r.detalhe);
   });
   await caso('Datas especiais: 3 falhas => erro, 1 e-mail e a arte continua guardada', async () => {
     const u = await unico(); const e = emails(); for (let i = 0; i < 4; i++) await cron('publicar-tudo');
