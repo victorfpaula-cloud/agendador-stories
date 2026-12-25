@@ -63,10 +63,12 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
   // =====================================================================================================================
   // PART 1 — SMOKE
   // =====================================================================================================================
+  const telas = Object.keys(viewports).filter((v) => !opts.tela || v === opts.tela); // --tela mobile|desktop
   if (group('smoke')) {
-    for (const vp of Object.keys(viewports)) {
+    for (const vp of telas) {
       const page = await newPage(vp);
       const loginPage = await newPage(vp, 'none');
+      const overflow = [];
       for (const sp of M.smoke) {
         const accs = sp.once ? [active] : [active, inactive];
         for (const acc of accs) {
@@ -83,21 +85,17 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
             const T = txt.toLowerCase();
             const missing = want.filter((w) => (w instanceof RegExp ? !w.test(txt) : !T.includes(String(w).toLowerCase())));
             assert(!missing.length, `missing texts: ${missing.join(' | ')}\n--- page text start ---\n${txt.slice(0, 300)}`);
+            const largura = await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+            if (largura > 1) overflow.push(`${sp.key}${tag}(+${largura}px)`);
             if (!acc.active && sp.key !== 'contas') assert(!/Application error|Internal Server Error|This page could not be found/.test(txt), 'error page rendered');
             noErrors(pg, sp.key);
           });
         }
       }
-      // layout sanity: no horizontal scroll on any page (informational — reported, never silently ignored)
-      const overflow = [];
-      for (const sp of M.smoke.filter((s) => s.auth !== false)) {
-        await go(page, sp.route(active, mes));
-        const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-        if (o > 1) overflow.push(`${sp.key}(+${o}px)`);
-      }
-      R.note(`[${vp}] horizontal overflow`, overflow.length ? overflow.join(', ') : 'none');
+      await R.check(`smoke [${vp}]: nenhuma tela rola para o lado`, async () => eq(overflow, []));
       await page.close2(); await loginPage.close2();
     }
+    if (telas.includes('desktop')) {
     // ---------------- new navigation / redirects
     await R.check('smoke: unauthenticated /contas and / land on login', async () => {
       const pg = await newPage('desktop', 'none');
@@ -115,7 +113,8 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
       }
       noErrors(pg, 'redirects'); await pg.close2();
     });
-    for (const vp of Object.keys(viewports)) {
+    }
+    for (const vp of telas) {
       await R.check(`smoke [${vp}]: main menu (${vp === 'mobile' ? 'bottom bar' : 'sidebar'}) visible and navigates Hoje/Contas/Resultados/Mais`, async () => {
         const pg = await newPage(vp); await go(pg, '/hoje');
         const navs = await pg.evaluate(() => [...document.querySelectorAll('nav[aria-label="Principal"]')].map((n) => { const r = n.getBoundingClientRect(); return { w: r.width, top: r.top, h: r.height }; }));
@@ -140,6 +139,7 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
         noErrors(pg, 'criar'); await pg.close2();
       });
     }
+    if (telas.includes('desktop')) {
     await R.check('smoke: conta tabs Resumo/Stories/Feed/Ajustes + chips Story Engine/Semana fixa/Datas especiais/Clima', async () => {
       const pg = await newPage('desktop');
       await go(pg, M.routes.conta(ACTIVE));
@@ -158,13 +158,18 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
       await loc.contaLink(pg, active.name).first().click(); await pg.waitForURL(new RegExp(`/contas/${ACTIVE}$`));
       noErrors(pg, 'contas link'); await pg.close2();
     });
+    }
   }
 
   // =====================================================================================================================
   // PART 2 — INTERACTIONS (each group starts from fresh fixtures, verifies the DB, ends with a clean-console check)
   // =====================================================================================================================
+  // --parte 1/2, 2/2: divide os fluxos entre cópias do app que rodam ao mesmo tempo.
+  const [parte, partes] = String(opts.parte || '1/1').split('/').map(Number);
+  let nFluxo = 0;
   const flow = async (name, fn) => {
-    if (!group(name)) return;
+    if (!group(`flow: ${name}`)) return;
+    if (nFluxo++ % partes !== parte - 1) return;
     await ctx.reset();
     const page = await newPage('desktop');
     await R.check(`flow: ${name}`, async () => { await fn(page); noErrors(page, name); });
@@ -244,8 +249,9 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     await loc.categoriaInterruptor(loc.categoriaCard(pg, NOME)).click();
     await until(async () => (await rows('story_ciclo_categoria')).find((c) => c.id === cat.id).ativa === true, 'category resumed');
     card = loc.categoriaCard(pg, NOME);
-    await loc.categoriaGaleriaBtn(card).click();
-    await until(async () => (await body(pg)).includes(loc.galeriaTexto), 'gallery open');
+    // categoria nova já abre sozinha, com a galeria à mão
+    eq(await loc.categoriaAbrir(card).getAttribute('aria-expanded'), 'true', 'new category starts open');
+    await until(async () => (await card.innerText()).includes(loc.galeriaTexto), 'gallery open');
     await loc.categoriaFileInput(loc.categoriaCard(pg, NOME)).setInputFiles([png(STORY_PNG(11), 'a.png'), png(STORY_PNG(12), 'b.png')]);
     const items = await until(async () => { const it = (await rows('story_ciclo_item')).filter((i) => i.category_id === cat.id); return it.length === 2 ? it : null; }, '2 items in DB', 15000);
     for (const it of items) assert(await ctx.storageHas('story-media', it.media_path), 'storage object missing ' + it.media_path);
@@ -257,8 +263,37 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     await loc.categoriaApagar(loc.categoriaCard(pg, NOME)).click();
     await until(async () => !(await rows('story_ciclo_categoria')).some((c) => c.id === cat.id), 'category deleted');
     await until(async () => !(await body(pg)).includes(NOME), 'category card gone');
-    await loc.categoriaGaleriaBtn(loc.categoriaCard(pg, 'Promoções da semana')).click();
-    await until(async () => (await loc.categoriaItemRemover(loc.categoriaCard(pg, 'Promoções da semana')).count()) === 5, '5 seeded thumbs');
+    // linha fechada: miniaturas, sem "Apagar" à vista; tocar abre e mostra as artes
+    const seeded = () => loc.categoriaCard(pg, 'Promoções da semana');
+    eq(await loc.categoriaAbrir(seeded()).getAttribute('aria-expanded'), 'false', 'seeded category starts closed');
+    eq(await loc.categoriaApagar(seeded()).count(), 0, 'no delete button on a closed row');
+    eq(await loc.categoriaThumbs(seeded()).count(), 3, '3 previews on the closed row');
+    await loc.categoriaAbrir(seeded()).click();
+    await until(async () => (await loc.categoriaItemRemover(seeded()).count()) === 5, '5 seeded thumbs');
+    await until(async () => seeded().locator('img').evaluateAll((l) => l.every((i) => i.complete && i.naturalWidth > 0)), 'every thumbnail loads');
+    await loc.categoriaAbrir(seeded()).click();
+    await until(async () => (await loc.categoriaApagar(seeded()).count()) === 0, 'row closes again');
+  });
+
+  await flow('story engine: renomear, período e abrir direto pelo link', async (pg) => {
+    const id = 'a4000000-0000-4000-8000-000000000001';
+    const cat = async () => (await rows('story_ciclo_categoria')).find((c) => c.id === id);
+    await go(pg, `${M.routes.storyEngine(ACTIVE)}?abrir=${id}`);
+    let card = loc.categoriaCard(pg, 'Promoções da semana');
+    eq(await loc.categoriaAbrir(card).getAttribute('aria-expanded'), 'true', '?abrir= opens the category');
+    await card.getByRole('button', { name: 'Renomear' }).click();
+    await card.getByLabel('Nome da categoria').fill('Promoções do mês');
+    await card.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await until(async () => (await cat()).nome === 'Promoções do mês', 'renamed in DB');
+    card = loc.categoriaCard(pg, 'Promoções do mês'); await card.waitFor();
+    await card.getByRole('button', { name: /Definir/ }).click();
+    const datas = card.locator('input[type=date]');
+    await datas.nth(0).fill(futureDay(1)); await datas.nth(1).fill(futureDay(9));
+    await card.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await until(async () => { const c = await cat(); return c.valida_de === futureDay(1) && c.valida_ate === futureDay(9); }, 'period saved');
+    await card.getByRole('button', { name: 'Alterar' }).click();
+    await card.getByRole('button', { name: /Tirar período/ }).click();
+    await until(async () => { const c = await cat(); return !c.valida_de && !c.valida_ate; }, 'period removed');
   });
 
   await flow('story weather (stories/clima): expand / collapse', async (pg) => {
@@ -274,12 +309,16 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
 
   await flow('semana fixa (stories/semana): adicionar horário, salvar slot com mídia, remover', async (pg) => {
     await go(pg, M.routes.semana(ACTIVE));
-    assert(!(await body(pg)).includes('Agendamento Único'), 'Agendamento Único must not be on the weekly page');
+    assert(!(await body(pg)).includes('Novo agendamento'), 'Datas especiais must not be on the weekly page');
+    eq(await pg.locator('[data-linha-nova]').count(), 0, 'no empty rows before tapping Adicionar');
     const sec = () => loc.diaSection(pg, 'Quarta-feira');
     const nBefore = (await rows('schedule_slots')).filter((s) => s.account_id === ACTIVE).length;
-    const emptyBefore = await loc.novaLinhas(sec()).count();
     await loc.addHorarioBtn(sec()).click();
-    await until(async () => (await loc.novaLinhas(sec()).count()) === emptyBefore + 1, 'one more empty row');
+    await until(async () => (await loc.novaLinhas(sec()).count()) === 1, 'one new row');
+    await loc.addHorarioBtn(sec()).click();
+    await until(async () => (await loc.novaLinhas(sec()).count()) === 2, 'two new rows');
+    await loc.novaLinhas(sec()).last().getByRole('button', { name: 'Cancelar' }).click();
+    await until(async () => (await loc.novaLinhas(sec()).count()) === 1, 'cancel drops the row');
     const t = safeTime();
     const linha = loc.novaLinhas(sec()).first();
     await loc.linhaTime(linha).fill(t);
@@ -288,11 +327,23 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     const slot = await until(async () => (await rows('schedule_slots')).find((s) => s.account_id === ACTIVE && String(s.time_of_day).startsWith(t)), 'slot row', 15000);
     assert(await ctx.storageHas('story-media', slot.media_path), 'slot media missing in storage');
     eq((await rows('schedule_slots')).filter((s) => s.account_id === ACTIVE).length, nBefore + 1, 'slot count');
-    await until(async () => sec().locator(`input[type=time][value="${t}"]`).count().then((c) => c > 0), 'saved row visible with its time');
+    const row = loc.slotLinha(pg, slot.id); await row.waitFor();
+    eq(await loc.linhaTime(row).inputValue(), t, 'saved row shows its time');
+    eq(await loc.novaLinhas(sec()).count(), 0, 'the new row became a saved row');
+    await until(async () => row.locator('img').evaluate((i) => i.complete && i.naturalWidth > 0), 'thumbnail loads');
     await shot(pg, 'desktop-flow-grade-slot');
-    const row = sec().locator(`input[type=time][value="${t}"]`).locator('xpath=..');
+    // horário: salva sozinho ao sair do campo
+    const outra = t.slice(0, 3) + (t.slice(3) === '15' ? '20' : '15');
+    await loc.linhaTime(row).fill(outra); await loc.linhaTime(row).blur();
+    await until(async () => String((await rows('schedule_slots')).find((s) => s.id === slot.id).time_of_day).startsWith(outra), 'new time saved');
+    await until(async () => (await row.innerText()).includes('Horário salvo.'), 'saved feedback');
+    // trocar a arte
+    await loc.linhaFile(row).setInputFiles(png(STORY_PNG(22), 's2.png'));
+    await until(async () => (await rows('schedule_slots')).find((s) => s.id === slot.id).media_path !== slot.media_path, 'media replaced', 15000);
+    assert(!(await ctx.storageHas('story-media', slot.media_path)), 'old media removed from storage');
     await row.getByRole('button', { name: 'Remover', exact: true }).click();
     await until(async () => !(await rows('schedule_slots')).some((s) => s.id === slot.id), 'slot removed');
+    await until(async () => (await loc.slotLinha(pg, slot.id).count()) === 0, 'row gone');
   });
 
   await flow('datas especiais (stories/datas): dias seguidos, por período, erro, cancelar', async (pg) => {
@@ -312,6 +363,7 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     eq(n3.map((r) => r.dia).sort().join(), [futureDay(3), futureDay(4), futureDay(5)].join(), 'days');
     assert(n3.every((r) => r.status === 'pending'), 'all pending');
     await until(async () => (await body(pg)).includes('Agendado!'), 'success feedback "Agendado!"');
+    eq(await loc.unicoData(sec()).inputValue(), '', 'the form starts over after scheduling');
     await shot(pg, 'desktop-flow-unico-dias');
     await loc.unicoModoPeriodo(sec()).click();
     await loc.unicoFile(sec()).setInputFiles(png(STORY_PNG(32), 'u2.png')); await sleep(300);
@@ -320,17 +372,118 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     const n5 = await until(async () => { const n = await novos(); return n.length === 5 ? n : null; }, '2 more posts for "por período"', 15000);
     const per = n5.filter((r) => !n3.some((x) => x.id === r.id));
     eq(per.map((r) => r.dia).sort().join(), [futureDay(10), futureDay(11)].join(), 'period days');
+    await loc.unicoCartao(pg, per[0].grupo_id).waitFor();
+    await loc.unicoModoPeriodo(sec()).click();
     await loc.unicoFile(sec()).setInputFiles(png(STORY_PNG(33), 'u3.png')); await sleep(300);
     await loc.unicoData(sec()).fill(futureDay(20)); await loc.unicoHora(sec()).fill(safeTime()); await loc.unicoAte(sec()).fill(futureDay(18));
     await loc.unicoAgendar(sec()).click(); await sleep(800);
     eq((await novos()).length, 5, 'invalid period must not create');
     await shot(pg, 'desktop-flow-unico-periodo');
     const grupo = n3[0].grupo_id;
-    const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-    await loc.unicoCancelar(sec(), ddmm(futureDay(5))).click();
+    await loc.unicoEditar(loc.unicoCartao(pg, grupo)).click();
+    await loc.unicoCancelar(loc.unicoFolha(pg)).click();
     await until(async () => (await novos()).length === 2, 'the 3-day group was cancelled (2 period posts remain)', 10000);
+    await until(async () => (await loc.unicoCartao(pg, grupo).count()) === 0, 'card gone');
     assert((await novos()).every((r) => r.grupo_id !== grupo), 'cancelled group gone');
     assert((await rows('story_unico_posts')).some((r) => r.status === 'success'), 'published fixture rows untouched');
+  });
+
+  await flow('datas especiais: editar horário, período, arte, tirar um dia e repetido', async (pg) => {
+    const grupo = 'a9000000-0000-4000-8000-000000000001'; // conta 1, 3 dias às 10:00
+    const linhas = async () => (await rows('story_unico_posts')).filter((r) => r.grupo_id === grupo).sort((a, b) => a.dia.localeCompare(b.dia));
+    const horaSP = (iso) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+    await go(pg, M.routes.datas(ACTIVE));
+    const cartao = () => loc.unicoCartao(pg, grupo); const folha = loc.unicoFolha(pg);
+    const abrir = async () => { await loc.unicoEditar(cartao()).click(); await folha.waitFor(); };
+    const antes = await linhas(); eq(antes.length, 3, 'fixture has 3 days');
+
+    await abrir();
+    assert(await loc.unicoSalvar(folha).isDisabled(), 'nothing to save yet');
+    await folha.getByLabel('Horário').fill('11:35');
+    await shot(pg, 'desktop-flow-unico-editar');
+    await loc.unicoSalvar(folha).click(); await folha.waitFor({ state: 'hidden' });
+    eq((await linhas()).map((l) => horaSP(l.scheduled_at)).join(), '11:35,11:35,11:35', 'new time on every pending day');
+    await until(async () => (await body(pg)).includes('Alterações salvas.') && (await cartao().innerText()).includes('11:35 · 3 dias'), 'card shows the new time');
+
+    // período: tira o primeiro dia e acrescenta dois no fim
+    const [d1, d2, d3] = antes.map((l) => l.dia);
+    const mais = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    await abrir();
+    await folha.getByLabel('Primeiro dia').fill(d2); await folha.getByLabel('Último dia').fill(mais(d3, 2));
+    await loc.unicoSalvar(folha).click(); await folha.waitFor({ state: 'hidden' });
+    eq((await linhas()).map((l) => l.dia).join(), [d2, d3, mais(d3, 1), mais(d3, 2)].join(), 'days follow the new period');
+    assert((await linhas()).every((l) => l.media_path === antes[0].media_path && horaSP(l.scheduled_at) === '11:35'), 'new days copy the art and the time');
+    assert(!(await linhas()).some((l) => l.dia === d1), 'first day dropped');
+
+    // tirar só um dia
+    await abrir();
+    const ddmm = `${mais(d3, 1).slice(8, 10)}/${mais(d3, 1).slice(5, 7)}`;
+    await folha.getByRole('button', { name: new RegExp(`${ddmm} ×$`) }).click(); await folha.waitFor({ state: 'hidden' });
+    eq((await linhas()).map((l) => l.dia).join(), [d2, d3, mais(d3, 2)].join(), 'only that day is gone');
+
+    // trocar a arte apaga a antiga e mostra a nova
+    const velha = antes[0].media_path; assert(await ctx.storageHas('story-media', velha), 'old art exists before');
+    await abrir();
+    await folha.locator('input[type=file]').setInputFiles(png(STORY_PNG(77), 'nova.png'));
+    await loc.unicoSalvar(folha).click(); await folha.waitFor({ state: 'hidden', timeout: 15000 });
+    const novas = await linhas(); eq(new Set(novas.map((l) => l.media_path)).size, 1, 'every day has the same new art');
+    assert(novas[0].media_path !== velha && (await ctx.storageHas('story-media', novas[0].media_path)), 'new art stored');
+    assert(!(await ctx.storageHas('story-media', velha)), 'old art removed');
+    await until(async () => cartao().locator('img').evaluate((i) => i.complete && i.naturalWidth > 0), 'new thumbnail loads');
+
+    // mesmo dia e horário de outro agendamento: pergunta antes
+    const sec = loc.unicoSection(pg);
+    await loc.unicoFile(sec).setInputFiles(png(STORY_PNG(78), 'rep.png'));
+    await loc.unicoData(sec).fill(d2); await loc.unicoHora(sec).fill('11:35'); await loc.unicoAgendar(sec).click();
+    await until(async () => lastDialog(pg).includes('Já existe outro Story'), 'asks before scheduling twice', 15000);
+    await until(async () => (await rows('story_unico_posts')).filter((r) => r.account_id === ACTIVE && r.dia === d2 && horaSP(r.scheduled_at) === '11:35').length === 2, 'confirmed: scheduled anyway');
+    pg._errs = pg._errs.filter((e) => !/status of 409/.test(e)); // a recusa é esperada
+  });
+
+  await flow('trocar de conta tocando no nome (mantém a área)', async (pg) => {
+    const outra = A.find((a) => a.name === 'Stop Bike Oficina');
+    await go(pg, M.routes.feed(ACTIVE));
+    await loc.trocarConta(pg).click();
+    const folha = loc.trocarContaFolha(pg); await folha.waitFor();
+    const nomes = await folha.getByRole('listitem').allInnerTexts();
+    eq(nomes.length, A.length, 'every account is listed');
+    assert(nomes[nomes.length - 1].includes('Pausada'), 'paused accounts come last');
+    await shot(pg, 'desktop-flow-trocar-conta');
+    await folha.getByRole('button', { name: new RegExp(outra.name) }).click();
+    await pg.waitForURL(new RegExp(`/contas/${outra.id}/feed$`));
+    await folha.waitFor({ state: 'hidden' });
+    await until(async () => (await loc.trocarConta(pg).innerText()).includes(outra.name), 'header shows the other account');
+    // na mesma conta só fecha
+    await loc.trocarConta(pg).click(); await folha.waitFor();
+    await folha.getByRole('button', { name: new RegExp(outra.name) }).click(); await folha.waitFor({ state: 'hidden' });
+    assert(new RegExp(`/contas/${outra.id}/feed$`).test(pg.url()), 'stays on the same page');
+  });
+
+  await flow('hoje: arte de cada publicação, erro em português e atalho pro conserto', async (pg) => {
+    await go(pg, M.routes.hoje);
+    await pg.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } window.scrollTo(0, 0); });
+    await until(async () => pg.locator('main img').evaluateAll((l) => l.length > 3 && l.every((i) => i.complete && i.naturalWidth > 0)), 'every picture on Hoje loads');
+    const aviso = pg.locator('section').filter({ has: pg.getByRole('heading', { name: 'Precisa de você' }) });
+    const t = await aviso.innerText();
+    assert(/A conexão com o Instagram caiu|O Instagram não aceitou o arquivo|O Instagram recusou|Passou muito do horário|O Instagram não respondeu/.test(t), 'problem explained in Portuguese: ' + t.slice(0, 300));
+    // cada botão de conserto leva a uma tela que existe e que mostra o item apontado
+    const links = await aviso.getByRole('link').evaluateAll((l) => l.map((a) => a.getAttribute('href')).filter((h) => h.startsWith('/')));
+    assert(links.length > 0, 'at least one shortcut');
+    for (const href of links) {
+      await go(pg, href);
+      const alvo = href.split('#')[1];
+      if (alvo) await until(async () => (await pg.locator(`[id="${alvo}"]`).count()) === 1, `target of ${href}`);
+    }
+    const linha = await (async () => { await go(pg, M.routes.hoje); return pg.locator('main a[href*="/contas/"]').evaluateAll((l) => [...new Set(l.map((a) => a.getAttribute('href')))]); })();
+    assert(linha.length > 2, 'items link to their screens');
+    // reconectar: popup de confirmação antes de agir
+    const rec = aviso.getByRole('button', { name: 'Reconectar' });
+    if (await rec.count()) {
+      await rec.first().click(); const dlg = pg.getByRole('dialog', { name: /^Reconectar .+\?$/ }); await dlg.waitFor();
+      await dlg.getByRole('button', { name: 'Confirmar e reconectar' }).click();
+      await until(async () => (await dlg.innerText()).includes(texts.erroReconectar), 'readable reconnect error');
+      pg._errs = pg._errs.filter((e) => !/\/reconectar/.test(e));
+    }
   });
 
   await flow('ajustes: dias fechados marcar e reabrir', async (pg) => {
@@ -439,6 +592,23 @@ module.exports = async function uiSuite(ctx, R, opts = {}) {
     await until(async () => !(await rows('feed_posts')).some((p) => p.id === post.id), 'post deleted');
     await until(async () => !(await body(pg)).includes(NEW), 'card gone');
     assert((await rows('feed_posts')).length >= 7, 'fixture posts untouched');
+  });
+
+  await flow('feed: editar post de duas contas mantém as duas', async (pg) => {
+    const post = 'b1000000-0000-4000-8000-000000000002';
+    const contasDo = async () => (await rows('feed_post_accounts')).filter((r) => r.feed_post_id === post).map((r) => r.account_id).sort();
+    const antes = await contasDo(); eq(antes.length, 2, 'fixture post has two accounts');
+    const nomes = A.filter((a) => antes.includes(a.id)).map((a) => a.name.trim());
+    await go(pg, M.routes.feed(ACTIVE));
+    const cartao = pg.locator(`#post-${post}`);
+    const texto = await cartao.innerText(); for (const n of nomes) assert(texto.includes(n), `card should list ${n}: ${texto}`);
+    await until(async () => cartao.locator('img').evaluate((i) => i.complete && i.naturalWidth > 0), 'thumbnail loads');
+    await loc.pubEditar(cartao).click();
+    const form = loc.pubEditForm(pg);
+    for (const n of nomes) assert(await loc.pubContaCheckbox(form, n).isChecked(), `${n} should start checked`);
+    await loc.pubEditCaption(form).fill('Só mudei a legenda'); await loc.pubEditSalvar(form).click();
+    await until(async () => (await rows('feed_posts')).find((p) => p.id === post).caption === 'Só mudei a legenda', 'caption saved');
+    eq(await contasDo(), antes, 'both accounts are still there');
   });
 
   await flow('autofeed (feed/drive): salvar configuração', async (pg) => {

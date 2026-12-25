@@ -1,14 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DIAS_SEMANA } from "@/lib/days";
+import { chamarApi, corpoJson } from "@/lib/chamarApi";
 import { prepararImagem } from "@/lib/imagemCliente";
+import { urlMiniatura } from "@/lib/miniatura";
 import { confirmarProporcaoStory } from "@/lib/proporcao";
 import { enviarMidiaDireto } from "@/lib/uploadDireto";
 import { gerarThumbnail } from "@/lib/thumbnail";
 import type { ScheduleSlot } from "@/types/database";
-import { IconeStoryEngine } from "@/components/ui/Icones";
+import { IconeLixeira, IconeMaisSinal, IconeStoryEngine } from "@/components/ui/Icones";
+import Miniatura from "@/components/ui/Miniatura";
+import { cx } from "@/components/ui/cx";
+import { useAncora } from "@/components/ui/useAncora";
+
+export type SlotDaTela = Omit<ScheduleSlot, "thumbnail_data_url">;
 
 // Um horário configurado no Story Engine (categoria ativa + horário
 // ativo) — só pra mostrar o "containerzinho fantasma" na tela de Stories
@@ -17,6 +25,7 @@ import { IconeStoryEngine } from "@/components/ui/Icones";
 export type StoryEngineSlot = {
   id: string;
   horario: string; // "HH:MM:SS"
+  categoriaId: string;
   categoriaNome: string;
   diasSemana: number[]; // 1 = segunda ... 7 = domingo
 };
@@ -25,55 +34,30 @@ const BUCKET_STORIES = "story-media";
 
 type StatusHoje = "success" | "error" | "pendente";
 
-const LINHAS_MINIMAS = 5;
-
-// Faz a chamada e trata com segurança os casos em que a resposta não é o JSON
-// esperado (ex: sessão expirou e o servidor devolveu a página de login em HTML).
-// Sem isso, o app ficava travado silenciosamente em "Salvando…" sem avisar nada.
-async function chamarApi(input: string, init?: RequestInit) {
-  let res: Response;
-  try {
-    res = await fetch(input, init);
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique sua internet e tente de novo.");
-  }
-
-  if (res.status === 401 || res.redirected || res.url.includes("/login")) {
-    throw new Error("Sua sessão expirou. Atualize a página e faça login de novo antes de salvar.");
-  }
-
-  let json: any = null;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error("O servidor respondeu de um jeito inesperado. Atualize a página e tente de novo.");
-  }
-
-  if (!res.ok) {
-    throw new Error(json?.erro || "Ocorreu um erro. Tente novamente.");
-  }
-
-  return json;
-}
-
 export default function WeekEditor({
   accountId,
   initialSlots,
   diaHoje,
   logsHoje,
+  errosHoje,
   storyEngineSlots,
   storyEngineStatusHoje,
 }: {
   accountId: string;
-  initialSlots: ScheduleSlot[];
+  initialSlots: SlotDaTela[];
   diaHoje: number;
   logsHoje: Record<string, "success" | "error">;
+  // Motivo, em português, de cada horário que falhou hoje.
+  errosHoje: Record<string, string>;
   storyEngineSlots: StoryEngineSlot[];
   storyEngineStatusHoje: Record<string, "success" | "error">;
 }) {
   const router = useRouter();
-  const [slots, setSlots] = useState<ScheduleSlot[]>(initialSlots);
-  const [linhasExtras, setLinhasExtras] = useState<Record<number, number>>({});
+  const ancora = useAncora();
+  const [slots, setSlots] = useState<SlotDaTela[]>(initialSlots);
+  // Linhas novas ainda não salvas, por dia (só existem depois de tocar em Adicionar).
+  const [novas, setNovas] = useState<Record<number, number[]>>({});
+  const proximaChave = useRef(1);
   const [atualizando, setAtualizando] = useState(false);
 
   function atualizarAgora() {
@@ -85,53 +69,37 @@ export default function WeekEditor({
   }
 
   function adicionarLinha(dia: number) {
-    setLinhasExtras((atual) => ({ ...atual, [dia]: (atual[dia] ?? 0) + 1 }));
+    const chave = proximaChave.current++;
+    setNovas((atual) => ({ ...atual, [dia]: [...(atual[dia] ?? []), chave] }));
   }
 
-  function aoSalvarNovo(slot: ScheduleSlot) {
-    setSlots((atual) => [...atual, slot]);
-  }
-
-  function aoAtualizar(slot: ScheduleSlot) {
-    setSlots((atual) => atual.map((s) => (s.id === slot.id ? slot : s)));
-  }
-
-  function aoRemover(slotId: string) {
-    setSlots((atual) => atual.filter((s) => s.id !== slotId));
+  function tirarLinha(dia: number, chave: number) {
+    setNovas((atual) => ({ ...atual, [dia]: (atual[dia] ?? []).filter((c) => c !== chave) }));
   }
 
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between text-xs text-slate-400">
-        <p>
-          A bolinha de status (
-          <span className="text-amber-500">●</span> aguardando ·{" "}
-          <span className="text-green-500">●</span> publicado ·{" "}
-          <span className="text-red-500">●</span> erro) só aparece no dia de hoje —
-          nos outros dias ainda não houve nenhuma tentativa.
-        </p>
+      <div className="mb-3 flex justify-end">
         <button
           type="button"
           onClick={atualizarAgora}
           disabled={atualizando}
-          className="ml-3 shrink-0 rounded-md border border-slate-200 px-2.5 py-1 font-medium text-slate-500 hover:border-brand-300 hover:text-brand-600 disabled:opacity-60"
+          className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 hover:border-brand-300 hover:text-brand-600 disabled:opacity-60"
         >
           {atualizando ? "Atualizando…" : "↻ Atualizar"}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 lg:gap-5 xl:grid-cols-3">
         {DIAS_SEMANA.map((dia) => {
-          const doDia = slots
-            .filter((s) => s.day_of_week === dia.value)
-            .sort((a, b) => a.time_of_day.localeCompare(b.time_of_day));
-
+          const doDia = slots.filter((s) => s.day_of_week === dia.value);
           const fantasmasDoDia = storyEngineSlots.filter((s) => s.diasSemana.includes(dia.value));
+          const linhasNovas = novas[dia.value] ?? [];
 
           // Mistura os horários reais com os "fantasma" do Story Engine, na
           // mesma ordem por horário — pedido do Victor: um containerzinho a
           // mais junto dos que já existem, não uma lista separada.
-          const itensDoDia: ({ tipo: "real"; slot: ScheduleSlot } | { tipo: "fantasma"; item: StoryEngineSlot })[] = [
+          const itensDoDia: ({ tipo: "real"; slot: SlotDaTela } | { tipo: "fantasma"; item: StoryEngineSlot })[] = [
             ...doDia.map((slot) => ({ tipo: "real" as const, slot })),
             ...fantasmasDoDia.map((item) => ({ tipo: "fantasma" as const, item })),
           ].sort((a, b) => {
@@ -140,57 +108,65 @@ export default function WeekEditor({
             return horaA.localeCompare(horaB);
           });
 
-          const totalLinhas = Math.max(LINHAS_MINIMAS, doDia.length) + (linhasExtras[dia.value] ?? 0);
-          const linhasVaziasQtd = Math.max(0, totalLinhas - doDia.length);
           const ehHoje = dia.value === diaHoje;
+          const vazio = itensDoDia.length === 0 && linhasNovas.length === 0;
 
           return (
-            <section key={dia.value} className="rounded-xl2 bg-white p-4 shadow-sm ring-1 ring-slate-200">
-              <h2 className="mb-3 flex items-center gap-2 font-semibold text-slate-900">
-                {dia.label}
-                {ehHoje && (
-                  <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-600">
-                    hoje
-                  </span>
-                )}
-              </h2>
-
-              <div className="space-y-2">
-                {itensDoDia.map((item) =>
-                  item.tipo === "real" ? (
-                    <LinhaSalva
-                      key={item.slot.id}
-                      slot={item.slot}
-                      onAtualizar={aoAtualizar}
-                      onRemover={aoRemover}
-                      status={ehHoje ? logsHoje[item.slot.id] ?? "pendente" : undefined}
-                    />
-                  ) : (
-                    <LinhaFantasmaStoryEngine
-                      key={item.item.id}
-                      item={item.item}
-                      status={ehHoje ? storyEngineStatusHoje[item.item.id] ?? "pendente" : undefined}
-                    />
-                  )
-                )}
-
-                {Array.from({ length: linhasVaziasQtd }).map((_, i) => (
-                  <LinhaNova
-                    key={`${dia.value}-nova-${i}`}
-                    accountId={accountId}
-                    diaSemana={dia.value}
-                    onSalvo={aoSalvarNovo}
-                  />
-                ))}
+            <section key={dia.value} data-dia={dia.value} className="rounded-xl2 bg-white px-4 py-2.5 shadow-sm ring-1 ring-slate-200">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex min-w-0 flex-wrap items-center gap-x-2 font-semibold text-slate-900">
+                  {dia.label}
+                  {ehHoje && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-600">hoje</span>}
+                  {vazio && <span className="text-xs font-normal text-slate-400">sem horários</span>}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => adicionarLinha(dia.value)}
+                  aria-label={`Adicionar horário: ${dia.label}`}
+                  className="-mr-2 flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl px-2 text-sm font-semibold text-brand-600 hover:bg-brand-50"
+                >
+                  <IconeMaisSinal className="h-4 w-4" />
+                  Adicionar
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => adicionarLinha(dia.value)}
-                className="mt-3 text-sm font-medium text-brand-600 hover:text-brand-700"
-              >
-                + Adicionar horário
-              </button>
+              {!vazio && (
+                <div className="space-y-2 pb-1.5 pt-1">
+                  {itensDoDia.map((item) =>
+                    item.tipo === "real" ? (
+                      <LinhaSalva
+                        key={item.slot.id}
+                        slot={item.slot}
+                        destacada={ancora === `slot-${item.slot.id}`}
+                        onAtualizar={(slot) => setSlots((atual) => atual.map((s) => (s.id === slot.id ? slot : s)))}
+                        onRemover={(id) => setSlots((atual) => atual.filter((s) => s.id !== id))}
+                        status={ehHoje ? logsHoje[item.slot.id] ?? "pendente" : undefined}
+                        motivo={ehHoje ? errosHoje[item.slot.id] : undefined}
+                      />
+                    ) : (
+                      <LinhaFantasmaStoryEngine
+                        key={item.item.id}
+                        accountId={accountId}
+                        item={item.item}
+                        status={ehHoje ? storyEngineStatusHoje[item.item.id] ?? "pendente" : undefined}
+                      />
+                    )
+                  )}
+
+                  {linhasNovas.map((chave) => (
+                    <LinhaNova
+                      key={`nova-${chave}`}
+                      accountId={accountId}
+                      diaSemana={dia.value}
+                      onSalvo={(slot) => {
+                        setSlots((atual) => [...atual, slot]);
+                        tirarLinha(dia.value, chave);
+                      }}
+                      onCancelar={() => tirarLinha(dia.value, chave)}
+                    />
+                  ))}
+                </div>
+              )}
             </section>
           );
         })}
@@ -199,36 +175,73 @@ export default function WeekEditor({
   );
 }
 
+const CAMPO_HORA = "h-11 w-[6.75rem] shrink-0 rounded-xl border border-slate-300 bg-white px-2 text-sm text-slate-900";
+const ESPERA_SALVAR_MS = 900;
+
 function LinhaSalva({
   slot,
+  destacada,
   onAtualizar,
   onRemover,
   status,
+  motivo,
 }: {
-  slot: ScheduleSlot;
-  onAtualizar: (slot: ScheduleSlot) => void;
+  slot: SlotDaTela;
+  destacada: boolean;
+  onAtualizar: (slot: SlotDaTela) => void;
   onRemover: (id: string) => void;
   status?: StatusHoje;
+  motivo?: string;
 }) {
+  const [horario, setHorario] = useState(slot.time_of_day.slice(0, 5));
   const [carregando, setCarregando] = useState(false);
+  const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ultimoSalvo = useRef(slot.time_of_day.slice(0, 5));
+  const campo = useRef<HTMLInputElement>(null);
+  // A lista só se reordena quando você sai do campo: mover a linha antes fecharia o
+  // seletor de hora no meio da escolha.
+  const paraReordenar = useRef<SlotDaTela | null>(null);
 
-  async function trocarHorario(novoHorario: string) {
-    setCarregando(true);
+  // Só salva quando você termina de escolher (ao sair do campo ou depois de um
+  // instante parado). Antes salvava a cada giro do seletor do iPhone, e um horário
+  // de passagem podia cair bem na hora de publicar.
+  function mudarHorario(novo: string) {
+    setHorario(novo);
+    setSalvo(false);
+    if (espera.current) clearTimeout(espera.current);
+    if (novo) espera.current = setTimeout(() => salvarHorario(novo), ESPERA_SALVAR_MS);
+  }
+
+  async function salvarHorario(novo: string) {
+    if (espera.current) clearTimeout(espera.current);
+    espera.current = null;
+    if (!novo) return setHorario(ultimoSalvo.current);
+    if (novo === ultimoSalvo.current) return;
+    const anterior = ultimoSalvo.current;
+    ultimoSalvo.current = novo;
     setErro(null);
     try {
-      const json = await chamarApi(`/api/slots/${slot.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ time_of_day: novoHorario }),
-      });
-      onAtualizar(json.slot);
+      const json = await chamarApi(`/api/slots/${slot.id}`, corpoJson("PATCH", { time_of_day: novo }));
+      setSalvo(true);
+      if (document.activeElement === campo.current) paraReordenar.current = json.slot;
+      else onAtualizar(json.slot);
     } catch (err) {
+      if (ultimoSalvo.current === novo) {
+        ultimoSalvo.current = anterior;
+        setHorario(anterior);
+      }
       setErro(err instanceof Error ? err.message : "Erro ao salvar horário.");
-    } finally {
-      setCarregando(false);
     }
   }
+
+  // Saiu da tela com um horário recém-escolhido: salva antes de desmontar.
+  const pendente = useRef<() => void>(() => {});
+  pendente.current = () => {
+    if (espera.current) salvarHorario(horario);
+  };
+  useEffect(() => () => pendente.current(), []);
 
   async function trocarMidia(file: File) {
     if (!(await confirmarProporcaoStory([file]))) return;
@@ -238,11 +251,7 @@ function LinhaSalva({
       const arquivoFinal = await prepararImagem(file);
       const media = await enviarMidiaDireto(arquivoFinal, { bucket: BUCKET_STORIES, pasta: slot.account_id });
       const thumbnailDataUrl = await gerarThumbnail(arquivoFinal);
-      const json = await chamarApi(`/api/slots/${slot.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ media: { ...media, thumbnailDataUrl } }),
-      });
+      const json = await chamarApi(`/api/slots/${slot.id}`, corpoJson("PATCH", { media: { ...media, thumbnailDataUrl } }));
       onAtualizar(json.slot);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao trocar mídia.");
@@ -253,6 +262,8 @@ function LinhaSalva({
 
   async function remover() {
     if (!confirm("Remover este horário da rotina?")) return;
+    if (espera.current) clearTimeout(espera.current);
+    espera.current = null;
     setCarregando(true);
     setErro(null);
     try {
@@ -265,27 +276,40 @@ function LinhaSalva({
   }
 
   return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-      <div className="flex items-center gap-2">
-        {status && <BolinhaStatus status={status} />}
-        <MiniaturaMidia url={slot.media_url} tipo={slot.media_type} thumbnailDataUrl={slot.thumbnail_data_url} />
+    <div id={`slot-${slot.id}`} className={cx("rounded-xl border bg-slate-50 p-2", destacada ? "border-brand-500 ring-2 ring-brand-300" : "border-slate-200")}>
+      <div className="flex items-center gap-2.5">
+        <span className="relative">
+          <Miniatura url={urlMiniatura("semana", slot.id, slot.media_url)} video={slot.media_type === "VIDEO"} className="h-14 w-10" />
+          {status && <BolinhaStatus status={status} />}
+        </span>
 
         <input
+          ref={campo}
           type="time"
-          defaultValue={slot.time_of_day.slice(0, 5)}
-          onChange={(e) => trocarHorario(e.target.value)}
+          value={horario}
+          onChange={(e) => mudarHorario(e.target.value)}
+          onBlur={() => {
+            if (paraReordenar.current) onAtualizar(paraReordenar.current);
+            paraReordenar.current = null;
+            salvarHorario(horario);
+          }}
           disabled={carregando}
-          className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+          aria-label="Horário"
+          className={CAMPO_HORA}
         />
 
-        <label className="cursor-pointer text-xs font-medium text-brand-600 hover:text-brand-700">
-          Trocar mídia
+        <label className={cx("ml-auto flex min-h-[44px] cursor-pointer items-center rounded-xl px-2 text-sm font-medium text-brand-600 hover:bg-brand-50", carregando && "pointer-events-none opacity-60")}>
+          {carregando ? "Aguarde…" : <>Trocar<span className="xl:hidden">&nbsp;arte</span></>}
           <input
             type="file"
             accept="image/*,video/*"
             className="hidden"
             disabled={carregando}
-            onChange={(e) => e.target.files?.[0] && trocarMidia(e.target.files[0])}
+            onChange={(e) => {
+              const arquivo = e.target.files?.[0];
+              e.target.value = "";
+              if (arquivo) trocarMidia(arquivo);
+            }}
           />
         </label>
 
@@ -293,11 +317,15 @@ function LinhaSalva({
           type="button"
           onClick={remover}
           disabled={carregando}
-          className="ml-auto text-xs text-red-500 hover:text-red-700"
+          aria-label="Remover"
+          title="Remover"
+          className="-mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-60"
         >
-          {carregando ? "…" : "Remover"}
+          <IconeLixeira className="h-5 w-5" />
         </button>
       </div>
+      {motivo && <p className="mt-1.5 text-xs text-red-600">Não saiu hoje: {motivo}</p>}
+      {salvo && !erro && <p className="mt-1 text-xs text-green-700">Horário salvo.</p>}
       {erro && <p className="mt-1 text-xs text-red-600">{erro}</p>}
     </div>
   );
@@ -305,26 +333,25 @@ function LinhaSalva({
 
 // Containerzinho fantasma do Story Engine — só um aviso visual do que vai
 // ser postado naquele dia, sem mídia (a imagem só é escolhida na hora que
-// o robô roda) e sem botão de editar/remover (isso é feito na aba do Story
-// Engine). Igual aos horários normais, a bolinha de status só aparece no
-// dia de hoje. Mesmas 4 colunas de LinhaSalva (ícone, horário, rótulo,
-// texto à direita) — só assim o horário fica alinhado de verdade com os
-// outros itens (mesma caixinha, mesmo padding, não só texto solto).
-function LinhaFantasmaStoryEngine({ item, status }: { item: StoryEngineSlot; status?: StatusHoje }) {
+// o robô roda). Tocar abre a categoria. Igual aos horários normais, a bolinha
+// de status só aparece no dia de hoje.
+function LinhaFantasmaStoryEngine({ accountId, item, status }: { accountId: string; item: StoryEngineSlot; status?: StatusHoje }) {
   return (
-    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-2.5">
-      <div className="flex items-center gap-2">
+    <Link
+      href={`/contas/${accountId}/stories/engine?abrir=${item.categoriaId}`}
+      prefetch={false}
+      className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 px-2 py-1.5 hover:bg-slate-50"
+    >
+      <span className="relative flex h-7 w-10 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500">
+        <IconeStoryEngine className="h-4 w-4" />
         {status && <BolinhaStatus status={status} />}
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-500">
-          <IconeStoryEngine className="h-5 w-5" />
-        </span>
-        <span className="rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-700">
-          {item.horario.slice(0, 5)}
-        </span>
-        <span className="text-xs font-medium text-indigo-600">Story Engine</span>
-        <span className="ml-auto min-w-0 shrink truncate text-xs text-slate-500">{item.categoriaNome}</span>
-      </div>
-    </div>
+      </span>
+      <span className="shrink-0 text-sm font-medium tabular-nums text-slate-700">{item.horario.slice(0, 5)}</span>
+      <span className="min-w-0 break-words text-xs font-medium text-indigo-600">
+        <span className="sr-only">Story Engine: </span>
+        {item.categoriaNome}
+      </span>
+    </Link>
   );
 }
 
@@ -332,10 +359,12 @@ function LinhaNova({
   accountId,
   diaSemana,
   onSalvo,
+  onCancelar,
 }: {
   accountId: string;
   diaSemana: number;
-  onSalvo: (slot: ScheduleSlot) => void;
+  onSalvo: (slot: SlotDaTela) => void;
+  onCancelar: () => void;
 }) {
   const [horario, setHorario] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -355,52 +384,35 @@ function LinhaNova({
       const arquivoFinal = await prepararImagem(file);
       const media = await enviarMidiaDireto(arquivoFinal, { bucket: BUCKET_STORIES, pasta: accountId });
       const thumbnailDataUrl = await gerarThumbnail(arquivoFinal);
-
-      const json = await chamarApi(`/api/accounts/${accountId}/slots`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ day_of_week: diaSemana, time_of_day: horario, media: { ...media, thumbnailDataUrl } }),
-      });
+      const json = await chamarApi(
+        `/api/accounts/${accountId}/slots`,
+        corpoJson("POST", { day_of_week: diaSemana, time_of_day: horario, media: { ...media, thumbnailDataUrl } })
+      );
       onSalvo(json.slot);
-      setHorario("");
-      setFile(null);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao salvar.");
-    } finally {
       setCarregando(false);
     }
   }
 
   return (
-    <div className="rounded-lg border border-dashed border-slate-300 p-2.5">
-      <div className="flex items-center gap-2">
-        <input
-          type="time"
-          value={horario}
-          onChange={(e) => setHorario(e.target.value)}
-          className="rounded-md border border-slate-300 px-2 py-1 text-sm text-slate-700"
-        />
-
-        <label className="flex-1 cursor-pointer truncate text-xs text-slate-500 hover:text-slate-700">
-          {file ? file.name : "Escolher imagem/vídeo…"}
-          <input
-            type="file"
-            accept="image/*,video/*"
-            className="hidden"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
+    <div data-linha-nova className="rounded-xl border border-dashed border-brand-300 bg-brand-50/40 p-2">
+      <div className="flex items-center gap-2.5">
+        <input type="time" value={horario} onChange={(e) => setHorario(e.target.value)} disabled={carregando} aria-label="Horário" className={CAMPO_HORA} />
+        <label className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center justify-center rounded-xl border border-slate-300 bg-white px-3 text-sm font-medium text-slate-600 hover:border-brand-300">
+          <span className="truncate">{file ? file.name : "Escolher foto ou vídeo"}</span>
+          <input type="file" accept="image/*,video/*" className="hidden" disabled={carregando} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </label>
-
-        <button
-          type="button"
-          onClick={salvar}
-          disabled={carregando}
-          className="rounded-md bg-brand-500 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-600 disabled:opacity-60"
-        >
+      </div>
+      <div className="mt-2 flex gap-2">
+        <button type="button" onClick={onCancelar} disabled={carregando} className="min-h-[44px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-60">
+          Cancelar
+        </button>
+        <button type="button" onClick={salvar} disabled={carregando} className="min-h-[44px] flex-1 rounded-xl bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
           {carregando ? "Salvando…" : "Salvar"}
         </button>
       </div>
-      {erro && <p className="mt-1 text-xs text-red-600">{erro}</p>}
+      {erro && <p className="mt-1.5 text-xs text-red-600">{erro}</p>}
     </div>
   );
 }
@@ -413,39 +425,5 @@ const STATUS_INFO: Record<StatusHoje, { cor: string; titulo: string }> = {
 
 function BolinhaStatus({ status }: { status: StatusHoje }) {
   const info = STATUS_INFO[status];
-  return (
-    <span
-      title={info.titulo}
-      aria-label={info.titulo}
-      className={`h-2.5 w-2.5 shrink-0 rounded-full ${info.cor}`}
-    />
-  );
-}
-
-// Prioriza a miniatura pequena (evita carregar o arquivo original inteiro só
-// pra desenhar um quadradinho de 36x36px — foi exatamente isso que estourou
-// o Cached Egress do Supabase no módulo de Publicações, ver comentário em
-// PublicacoesClient.tsx). Diferente daquele módulo, aqui SEMPRE existe o
-// arquivo original pra cair como fallback (o Story se repete toda semana,
-// nunca é apagado) — então um horário criado antes dessa miniatura existir
-// continua mostrando a mídia normalmente, só um pouco mais pesada, até
-// alguém trocar a mídia dele de novo (aí a miniatura passa a existir).
-function MiniaturaMidia({
-  url,
-  tipo,
-  thumbnailDataUrl,
-}: {
-  url: string;
-  tipo: string;
-  thumbnailDataUrl: string | null;
-}) {
-  if (thumbnailDataUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={thumbnailDataUrl} alt="" className="h-9 w-9 rounded-md object-cover" />;
-  }
-  if (tipo === "VIDEO") {
-    return <video src={url} className="h-9 w-9 rounded-md object-cover" muted />;
-  }
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={url} alt="" className="h-9 w-9 rounded-md object-cover" />;
+  return <span role="img" title={info.titulo} aria-label={info.titulo} className={`absolute -right-1 -top-1 h-3 w-3 rounded-full ring-2 ring-white ${info.cor}`} />;
 }

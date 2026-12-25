@@ -1,6 +1,5 @@
 "use client";
 
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { MediaType } from "@/types/database";
 
 function detectarTipoMidiaCliente(contentType: string): MediaType {
@@ -58,6 +57,8 @@ export async function enviarMidiaDireto(
     throw new Error(json?.erro || "Erro ao preparar o upload.");
   }
 
+  // Carregado só na hora do envio: é pesado e nenhuma tela precisa dele para abrir.
+  const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
   const supabase = createSupabaseBrowserClient();
   const envio = supabase.storage.from(bucket).uploadToSignedUrl(json.path, json.token, file);
   const { error } = await Promise.race([

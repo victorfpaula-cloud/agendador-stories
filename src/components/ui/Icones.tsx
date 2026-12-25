@@ -85,3 +85,18 @@ export const IconeStoryEngine = (p: Props) => (
     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
   </Base>
 );
+export const IconeLixeira = (p: Props) => (
+  <Base {...p}>
+    <path d="M4.5 7h15M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7M6.5 7l.8 11.2A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.8L17.5 7M10.5 11v5M13.5 11v5" />
+  </Base>
+);
+export const IconeSetaBaixo = (p: Props) => (
+  <Base {...p}>
+    <path d="M5 9l7 7 7-7" />
+  </Base>
+);
+export const IconeLapis = (p: Props) => (
+  <Base {...p}>
+    <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />
+  </Base>
+);

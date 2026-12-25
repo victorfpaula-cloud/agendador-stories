@@ -3,11 +3,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { agoraEmSaoPaulo, paraMinutos } from "@/lib/days";
 import { buscarClimaHoje, proximoASair, textoContagem } from "@/lib/hojeExtras";
 import AtalhosHoje from "@/components/hoje/AtalhosHoje";
-import { buscarAtencao, buscarLinhaDoDia, ROTULO_ORIGEM } from "@/lib/linhaDoDia";
+import PrecisaDeVoce from "@/components/hoje/PrecisaDeVoce";
+import { buscarAtencao, buscarLinhaDoDia, origemETitulo, telaDoItem } from "@/lib/linhaDoDia";
 import AtualizaSozinho from "@/components/shell/AtualizaSozinho";
 import LinhaDoDia, { type ContaResumida } from "@/components/conta/LinhaDoDia";
 import Cabecalho from "@/components/ui/Cabecalho";
-import Avatar from "@/components/ui/Avatar";
+import Miniatura from "@/components/ui/Miniatura";
 import Pill from "@/components/ui/Pill";
 
 // Hoje: o dia de todas as contas num lugar só. A tela só lê; os atalhos só agem
@@ -41,9 +42,9 @@ export default async function HojePage() {
   const dataExtenso = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
   return (
-    <main className="mx-auto max-w-3xl px-4 lg:max-w-5xl py-6 md:py-10">
+    <main className="mx-auto max-w-3xl px-4 py-5 md:py-10 lg:max-w-6xl lg:px-8">
       <AtualizaSozinho />
-      <Cabecalho titulo="Hoje" subtitulo={dataExtenso.charAt(0).toUpperCase() + dataExtenso.slice(1)} />
+      <Cabecalho titulo="Hoje" subtitulo={dataExtenso.charAt(0).toUpperCase() + dataExtenso.slice(1)} className="mb-4 md:mb-5" />
 
       {(linha.falhou || atencao.falhou || clima.falhou) && (
         <div className="mb-4 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200">
@@ -51,92 +52,79 @@ export default async function HojePage() {
         </div>
       )}
 
-      <section className="mb-4 grid grid-cols-3 divide-x divide-slate-100 rounded-2xl bg-white py-4 shadow-sm ring-1 ring-slate-200/70">
-        <Numero valor={publicados} rotulo="publicados" />
-        <Numero valor={agendados} rotulo="agendados" />
-        <Numero valor={erros} rotulo="com erro" destaque={erros > 0} />
-      </section>
+      {/* No computador: a linha do dia à esquerda e o resumo à direita. No celular, tudo em uma coluna. */}
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-6">
+        <div className="lg:order-2">
+          <section className="mb-4 grid grid-cols-3 divide-x divide-slate-100 rounded-2xl bg-white py-3 shadow-sm ring-1 ring-slate-200/70 md:py-4">
+            <Numero valor={publicados} rotulo="publicados" />
+            <Numero valor={agendados} rotulo="agendados" />
+            <Numero valor={erros} rotulo="com erro" destaque={erros > 0} />
+          </section>
 
-      <section className="mb-4 rounded-2xl bg-brand-600 p-4 text-white shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-wider text-brand-100">Próximo a sair</p>
-        {proximo ? (
-          <>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">
-              {proximo.item.hora} <span className="text-base font-medium text-brand-100">· {textoContagem(proximo.emMinutos)}</span>
-            </p>
-            <p className="mt-0.5 truncate text-sm">
-              {contas[proximo.item.contaId]?.name} · {ROTULO_ORIGEM[proximo.item.origem]}
-            </p>
-            <p className="truncate text-xs text-brand-100">{proximo.item.titulo}</p>
-          </>
-        ) : (
-          <p className="mt-1 text-sm">Nada mais agendado para hoje.</p>
-        )}
-      </section>
-
-      <AtalhosHoje
-        contas={contasAtivas.map((c) => ({ id: c.id, nome: c.name }))}
-        contasClima={climaLista.filter((c) => c.tipos.length > 0).map((c) => ({ id: c.contaId, nome: contas[c.contaId].name, tipos: c.tipos }))}
-      />
-
-      {atencao.lista.length > 0 && (
-        <section className="mb-4 rounded-2xl bg-red-50 p-4 ring-1 ring-red-200">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-red-700">Precisa de você</h2>
-            <Pill tom="erro">{atencao.lista.length}</Pill>
-          </div>
-          <ul className="space-y-3">
-            {atencao.lista.slice(0, 6).map((a) => {
-              const conta = contas[a.contaId];
-              return (
-                <li key={a.chave}>
-                  <Link href={`/contas/${a.contaId}`} className="flex items-start gap-3">
-                    {conta && <Avatar nome={conta.name} url={conta.avatar_url} tamanho="sm" />}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-ink">
-                        {conta?.name ?? "Conta"} · {a.titulo}
-                      </span>
-                      <span className="block text-xs text-slate-500">
-                        {ROTULO_ORIGEM[a.origem]} · {a.hora}
-                      </span>
-                      <span className="mt-0.5 block text-xs text-red-700">{a.erro}</span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-
-      {climaLista.length > 0 && (
-        <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Clima nas contas</h2>
-          <ul className="divide-y divide-slate-100">
-            {climaLista.map((c) => (
-              <li key={c.contaId} className="flex items-center gap-3 py-2">
-                <Link href={`/contas/${c.contaId}/stories/clima`} className="flex min-w-0 flex-1 items-center gap-3">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{contas[c.contaId].name} · {c.cidade}</span>
-                    <span className="block text-xs text-slate-500">
-                      {c.temperatura !== null ? `${Math.round(c.temperatura)}°C` : "Sem leitura"}
-                      {c.chuvaMm !== null && c.chuvaMm >= 0.5 ? " · chuva prevista" : ""}
-                      {" · "}
-                      {c.postadosHoje > 0 ? `${c.postadosHoje} Story${c.postadosHoje > 1 ? "s" : ""} do clima hoje` : "nenhum Story do clima hoje"}
-                    </span>
+          <section className="mb-4 rounded-2xl bg-brand-600 p-4 text-white shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-brand-100">Próximo a sair</p>
+            {proximo ? (
+              <Link href={telaDoItem(proximo.item.contaId, proximo.item.origem, proximo.item.ref)} className="mt-2 flex items-start gap-3.5">
+                <Miniatura url={proximo.item.miniatura} video={proximo.item.ehVideo} className="h-28 w-[4.5rem]" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-2xl font-semibold tabular-nums">
+                    {proximo.item.hora} <span className="text-base font-medium text-brand-100">· {textoContagem(proximo.emMinutos)}</span>
                   </span>
-                  <Pill tom={c.ligado ? "ok" : "pausado"}>{c.ligado ? "Ligado" : "Desligado"}</Pill>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+                  <span className="mt-0.5 block break-words text-sm font-semibold">{contas[proximo.item.contaId]?.name}</span>
+                  <span className="mt-0.5 line-clamp-3 break-words text-sm text-brand-100">
+                    {origemETitulo(proximo.item.origem, proximo.item.titulo)}
+                  </span>
+                  {proximo.juntos > 0 && (
+                    <span className="mt-1 block text-xs text-brand-100">
+                      e mais {proximo.juntos} no mesmo horário
+                    </span>
+                  )}
+                </span>
+              </Link>
+            ) : (
+              <p className="mt-1 text-sm">Nada mais agendado para hoje.</p>
+            )}
+          </section>
 
-      <section className="rounded-2xl bg-white px-4 pb-1 pt-4 shadow-sm ring-1 ring-slate-200/70">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Linha do dia</h2>
-        <LinhaDoDia itens={itens} contas={contas} mostrarConta vazio="Nada programado para hoje." />
-      </section>
+          <PrecisaDeVoce lista={atencao.lista} contas={contas} hoje={dataISO} />
+
+          <AtalhosHoje
+            contas={contasAtivas.map((c) => ({ id: c.id, nome: c.name }))}
+            contasClima={climaLista.filter((c) => c.tipos.length > 0).map((c) => ({ id: c.contaId, nome: contas[c.contaId].name, tipos: c.tipos }))}
+          />
+
+          {climaLista.length > 0 && (
+            <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
+              <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Clima nas contas</h2>
+              <ul className="divide-y divide-slate-100">
+                {climaLista.map((c) => (
+                  <li key={c.contaId}>
+                    <Link href={`/contas/${c.contaId}/stories/clima`} prefetch={false} className="flex items-center gap-3 py-2.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-semibold text-ink">{contas[c.contaId].name}</span>
+                        <span className="block break-words text-xs text-slate-500">
+                          {c.cidade}
+                          {" · "}
+                          {c.temperatura !== null ? `${Math.round(c.temperatura)}°C` : "Sem leitura"}
+                          {c.chuvaMm !== null && c.chuvaMm >= 0.5 ? " · chuva prevista" : ""}
+                          {" · "}
+                          {c.postadosHoje > 0 ? `${c.postadosHoje} ${c.postadosHoje > 1 ? "Stories" : "Story"} do clima hoje` : "nenhum Story do clima hoje"}
+                        </span>
+                      </span>
+                      <Pill tom={c.ligado ? "ok" : "pausado"}>{c.ligado ? "Ligado" : "Desligado"}</Pill>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+
+        <section className="rounded-2xl bg-white px-4 pb-1 pt-4 shadow-sm ring-1 ring-slate-200/70 lg:order-1">
+          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Linha do dia</h2>
+          <LinhaDoDia itens={itens} contas={contas} mostrarConta vazio="Nada programado para hoje." />
+        </section>
+      </div>
     </main>
   );
 }

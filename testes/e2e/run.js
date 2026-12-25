@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 'use strict';
-// usage: node run.js <baseUrl> [--label name] [--suite api,ui] [--supa http://localhost:54321] [--only substring] [--headed] [--ui-map path] [--ui-suite path] [--redesign]
+// usage: node run.js <baseUrl> [--label name] [--suite api,ui] [--supa http://localhost:54321] [--only substring] [--headed] [--ui-map path] [--ui-suite path] [--redesign] [--parte 1/2] [--tela mobile|desktop]
 const fs = require('fs'), path = require('path');
 const { Results, Ctx } = require('./lib/common');
 
 function parseArgs(argv) {
-  const a = { base: null, label: null, suite: 'api,ui', supa: process.env.SUPA_URL || 'http://localhost:54321', only: null, headed: false, uiMap: null, uiSuite: null, repo: process.env.REPO_DIR || path.join(__dirname, '..', '..') };
+  const a = { base: null, label: null, suite: 'api,ui', supa: process.env.SUPA_URL || 'http://localhost:54321', only: null, headed: false, uiMap: null, uiSuite: null, parte: null, tela: null, repo: process.env.REPO_DIR || path.join(__dirname, '..', '..') };
   for (let i = 2; i < argv.length; i++) {
     const t = argv[i];
     if (t === '--label') a.label = argv[++i]; else if (t === '--suite') a.suite = argv[++i]; else if (t === '--supa') a.supa = argv[++i];
-    else if (t === '--only') a.only = argv[++i]; else if (t === '--headed') a.headed = true; else if (t === '--ui-map') a.uiMap = path.resolve(argv[++i]); else if (t === '--ui-suite') a.uiSuite = path.resolve(argv[++i]); else if (t === '--redesign') a.redesign = true;
+    else if (t === '--only') a.only = argv[++i]; else if (t === '--headed') a.headed = true; else if (t === '--ui-map') a.uiMap = path.resolve(argv[++i]); else if (t === '--ui-suite') a.uiSuite = path.resolve(argv[++i]); else if (t === '--redesign') a.redesign = true; else if (t === '--parte') a.parte = argv[++i]; else if (t === '--tela') a.tela = argv[++i];
     else if (!a.base) a.base = t; else throw new Error('unexpected arg ' + t);
   }
   if (!a.base) { console.error('usage: node run.js <baseUrl> [--label X] [--suite api,ui] [--only text] [--supa URL] [--headed] [--ui-map file]'); process.exit(2); }
@@ -35,7 +35,7 @@ function parseArgs(argv) {
   const suites = args.suite.split(',').map((s) => s.trim());
   try {
     if (suites.includes('api')) await require('./suites/api')(ctx, R, { only: args.only });
-    if (suites.includes('ui')) await require(args.uiSuite)(ctx, R, { only: args.only, headed: args.headed, uiMapPath: args.uiMap });
+    if (suites.includes('ui')) await require(args.uiSuite)(ctx, R, { only: args.only, headed: args.headed, uiMapPath: args.uiMap, parte: args.parte, tela: args.tela });
   } catch (e) { R.start('HARNESS'); await R.check('suite crashed: ' + (e && e.message), async () => { throw e; }); }
 
   // ---- cross-cutting invariants

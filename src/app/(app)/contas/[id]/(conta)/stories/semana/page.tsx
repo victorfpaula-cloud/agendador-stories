@@ -1,8 +1,11 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { agoraEmSaoPaulo } from "@/lib/days";
-import type { PublishLog, ScheduleSlot } from "@/types/database";
+import type { PublishLog } from "@/types/database";
+import { explicarErro } from "@/lib/explicarErro";
 import { valeNoDia, type Periodo } from "@/lib/periodo";
-import WeekEditor from "./WeekEditor";
+import ComoFunciona from "@/components/ui/ComoFunciona";
+import { IconeStoryEngine } from "@/components/ui/Icones";
+import WeekEditor, { type SlotDaTela } from "./WeekEditor";
 
 // Semana fixa: você escolhe a foto ou o vídeo de cada dia e horário; repete toda semana.
 export const dynamic = "force-dynamic";
@@ -18,7 +21,12 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
   // (já deu erro de build antes).
   const [{ data: slots }, { data: logs }, { data: storyEngineHorarios }, { data: storyEngineCategorias }, { data: storyEnginePostsHoje }] =
     await Promise.all([
-      admin.from("schedule_slots").select("*").eq("account_id", params.id).order("time_of_day", { ascending: true }),
+      // Sem a miniatura: a tela pede cada uma por endereço e o aparelho guarda.
+      admin
+        .from("schedule_slots")
+        .select("id, account_id, day_of_week, time_of_day, media_url, media_path, media_type, is_active, created_at")
+        .eq("account_id", params.id)
+        .order("time_of_day", { ascending: true }),
       // Só os logs de hoje: é o único dia em que "aguardando/publicado/erro" faz sentido.
       admin.from("publish_log").select("*").eq("account_id", params.id).eq("scheduled_for", dataISO).order("created_at", { ascending: true }),
       admin.from("story_ciclo_horario").select("id, horario, category_id").eq("is_active", true),
@@ -33,6 +41,7 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
   // uma tentativa hoje (ex: erro às 10:05 e sucesso de novo às 11:30 depois
   // de mudar o horário), a última tentativa é a que "vence" e aparece na bolinha.
   const logsHoje: Record<string, "success" | "error"> = {};
+  const errosHoje: Record<string, string> = {};
   for (const log of (logs ?? []) as PublishLog[]) {
     // "publishing" é só o instante entre reivindicar o horário e terminar de
     // publicar — se a tela carregar bem nesse meio-tempo (raro, dura no
@@ -40,6 +49,9 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
     // quebrar a bolinha de status.
     if (log.slot_id && (log.status === "success" || log.status === "error")) {
       logsHoje[log.slot_id] = log.status;
+      const motivo = log.status === "error" ? explicarErro(log.error_message)?.titulo : null;
+      if (motivo) errosHoje[log.slot_id] = motivo;
+      else delete errosHoje[log.slot_id];
     }
   }
 
@@ -65,9 +77,9 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
     .map((h) => {
       const categoria = categoriasPorId.get(h.category_id);
       if (!categoria) return null; // categoria de outra conta, ou pausada
-      return { id: h.id, horario: h.horario, categoriaNome: categoria.nome, diasSemana: categoria.dias_semana };
+      return { id: h.id, horario: h.horario, categoriaId: h.category_id, categoriaNome: categoria.nome, diasSemana: categoria.dias_semana };
     })
-    .filter((s): s is { id: string; horario: string; categoriaNome: string; diasSemana: number[] } => s !== null);
+    .filter((s): s is { id: string; horario: string; categoriaId: string; categoriaNome: string; diasSemana: number[] } => s !== null);
 
   const storyEngineStatusHoje: Record<string, "success" | "error"> = {};
   for (const post of (storyEnginePostsHoje ?? []) as { horario_id: string | null; status: string }[]) {
@@ -78,15 +90,24 @@ export default async function SemanaFixaPage({ params }: { params: { id: string 
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-brand-50 px-4 py-3 text-sm text-slate-700">
-        <strong className="text-brand-700">Como funciona.</strong> Para cada dia da semana e horário você escolhe a foto ou o vídeo. Ele sai nesse
-        horário e repete toda semana. Os horários do Story Engine aparecem na grade só como lembrete.
-      </div>
+      <ComoFunciona>
+        <p>
+          Para cada dia da semana e horário você escolhe a foto ou o vídeo. Ele sai nesse horário e repete toda semana.
+        </p>
+        <p className="mt-2">
+          As linhas com <IconeStoryEngine className="inline h-4 w-4 align-text-bottom text-indigo-500" /> são horários do Story Engine, só como lembrete: toque para abrir a categoria.
+        </p>
+        <p className="mt-2">
+          A bolinha na arte só aparece no dia de hoje: <span className="text-amber-500">●</span> aguardando · <span className="text-green-500">●</span>{" "}
+          publicado · <span className="text-red-500">●</span> erro.
+        </p>
+      </ComoFunciona>
       <WeekEditor
         accountId={params.id}
-        initialSlots={(slots ?? []) as ScheduleSlot[]}
+        initialSlots={(slots ?? []) as SlotDaTela[]}
         diaHoje={diaSemanaIso}
         logsHoje={logsHoje}
+        errosHoje={errosHoje}
         storyEngineSlots={storyEngineSlots}
         storyEngineStatusHoje={storyEngineStatusHoje}
       />

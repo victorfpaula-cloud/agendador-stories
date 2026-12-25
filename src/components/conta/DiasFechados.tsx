@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { chamarApi, corpoJson } from "@/lib/chamarApi";
 
 type Dia = { dia: string; motivo: string | null };
 
@@ -46,13 +47,7 @@ export default function DiasFechados({ accountId }: { accountId: string }) {
     setSalvando(true);
     setErro(null);
     try {
-      const res = await fetch(api, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dia: novo, motivo }),
-      });
-      const j = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(j?.erro || "Erro ao marcar o dia.");
+      await chamarApi(api, corpoJson("POST", { dia: novo, motivo }));
       setNovo("");
       setMotivo("");
       setAberto(false);
@@ -65,8 +60,14 @@ export default function DiasFechados({ accountId }: { accountId: string }) {
   }
 
   async function reabrir(dia: string) {
-    setDias((l) => (l ?? []).filter((d) => d.dia !== dia));
-    await fetch(`${api}?dia=${dia}`, { method: "DELETE" }).catch(() => null);
+    if (!confirm(`Reabrir ${formatar(dia)}? A conta volta a publicar normalmente nesse dia.`)) return;
+    setErro(null);
+    try {
+      await chamarApi(`${api}?dia=${dia}`, { method: "DELETE" });
+      setDias((l) => (l ?? []).filter((d) => d.dia !== dia));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao reabrir o dia.");
+    }
   }
 
   const fechadoHoje = (dias ?? []).some((d) => d.dia === hoje);
@@ -77,16 +78,16 @@ export default function DiasFechados({ accountId }: { accountId: string }) {
         <span className="font-medium text-slate-700">🔒 Dias fechados</span>
         {fechadoHoje && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">fechado hoje — nada publica</span>}
         {(dias ?? []).map((d) => (
-          <span key={d.dia} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700">
+          <span key={d.dia} className="inline-flex min-h-[44px] items-center rounded-xl bg-slate-100 pl-3 text-xs text-slate-700">
             {formatar(d.dia)}
             {d.motivo ? ` · ${d.motivo}` : ""}
-            <button onClick={() => reabrir(d.dia)} className="ml-0.5 text-slate-400 hover:text-red-600" aria-label="Reabrir esse dia" title="Reabrir esse dia">
+            <button onClick={() => reabrir(d.dia)} className="min-h-[44px] w-11 text-sm text-slate-400 hover:text-red-600" aria-label="Reabrir esse dia" title="Reabrir esse dia">
               ✕
             </button>
           </span>
         ))}
         {dias !== null && dias.length === 0 && <span className="text-xs text-slate-400">nenhum marcado</span>}
-        <button onClick={() => setAberto((v) => !v)} className="ml-auto rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200">
+        <button onClick={() => setAberto((v) => !v)} className="ml-auto min-h-[44px] rounded-xl bg-slate-100 px-4 text-sm font-medium text-slate-700 hover:bg-slate-200">
           {aberto ? "Fechar" : "+ Marcar dia fechado"}
         </button>
       </div>
@@ -102,7 +103,8 @@ export default function DiasFechados({ accountId }: { accountId: string }) {
               min={hoje || undefined}
               value={novo}
               onChange={(e) => setNovo(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+              aria-label="Dia"
+              className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm"
             />
             <input
               type="text"
@@ -110,15 +112,15 @@ export default function DiasFechados({ accountId }: { accountId: string }) {
               maxLength={120}
               onChange={(e) => setMotivo(e.target.value)}
               placeholder="Motivo (opcional) — ex: feriado"
-              className="min-w-[10rem] flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-sm"
+              className="h-11 min-w-[10rem] flex-1 rounded-xl border border-slate-300 px-3 text-sm"
             />
-            <button onClick={marcar} disabled={salvando} className="rounded-full bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
+            <button onClick={marcar} disabled={salvando} className="min-h-[44px] rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
               {salvando ? "Salvando…" : "Marcar"}
             </button>
           </div>
-          {erro && <p className="text-xs text-red-600">{erro}</p>}
         </div>
       )}
+      {erro && <p className="mt-2 text-xs text-red-600">{erro}</p>}
     </div>
   );
 }

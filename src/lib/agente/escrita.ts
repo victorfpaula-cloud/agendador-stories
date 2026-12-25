@@ -68,15 +68,15 @@ export const FERRAMENTAS_ESCRITA: FerramentaEscrita[] = [
   },
   {
     name: "editar_story_data_especial",
-    description: "Edita um Story de Datas especiais que ainda não saiu: muda o horário (HH:MM, vale para todos os dias pendentes do grupo) e/ou liga/desliga ignorar_dia_fechado. O grupo_id vem de ver_stories_datas_especiais.",
-    inputSchema: obj({ grupo_id: { type: "string" }, hora: { type: "string", description: "HH:MM (opcional)" }, ignorar_dia_fechado: { type: "boolean", description: "Opcional." } }, ["grupo_id"]),
-    montar: (a) => ({ metodo: "PATCH", caminho: `/api/story-unico/${id(a.grupo_id)}`, corpo: { hora: a.hora, ignorarDiaFechado: a.ignorar_dia_fechado } }),
+    description: "Edita um Story de Datas especiais sem cancelar e criar de novo. Envie só o que muda: hora, período (de/ate), midia (arte nova) e/ou ignorar_dia_fechado. Vale para os dias que ainda não saíram; o que já foi publicado fica. O grupo_id vem de ver_stories_datas_especiais.",
+    inputSchema: obj({ grupo_id: { type: "string" }, hora: { type: "string", description: "HH:MM" }, de: { type: "string", description: "Primeiro dia (AAAA-MM-DD). Num agendamento de um dia só, muda o dia." }, ate: { type: "string", description: "Último dia, inclusive (AAAA-MM-DD)." }, midia: MIDIA, ignorar_dia_fechado: { type: "boolean" }, permitir_duplicado: { type: "boolean", description: "true = salvar mesmo se já existir outro Story de data especial da conta no mesmo dia e horário." } }, ["grupo_id"]),
+    montar: (a) => ({ metodo: "PATCH", caminho: `/api/story-unico/${id(a.grupo_id)}`, corpo: { hora: a.hora, de: a.de, ate: a.ate, media: a.midia ? mid(a.midia) : undefined, ignorarDiaFechado: a.ignorar_dia_fechado, permitirDuplicado: a.permitir_duplicado === true } }),
   },
   {
     name: "apagar_story_data_especial",
-    description: "Apaga um Story de Datas especiais ainda agendado (grupo inteiro).",
-    inputSchema: obj({ grupo_id: { type: "string" } }, ["grupo_id"]),
-    montar: (a) => ({ metodo: "DELETE", caminho: `/api/story-unico/${id(a.grupo_id)}` }),
+    description: "Cancela um Story de Datas especiais ainda agendado: o grupo inteiro ou, com dia, só aquele dia.",
+    inputSchema: obj({ grupo_id: { type: "string" }, dia: { type: "string", description: "Opcional. AAAA-MM-DD: cancela só esse dia." } }, ["grupo_id"]),
+    montar: (a) => ({ metodo: "DELETE", caminho: `/api/story-unico/${id(a.grupo_id)}${str(a.dia) ? `?dia=${encodeURIComponent(str(a.dia))}` : ""}` }),
   },
   {
     name: "disparar_story_weather",

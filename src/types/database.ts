@@ -107,9 +107,9 @@ export interface FeedPostMedia {
   // data URL (texto) direto no banco, não como arquivo no Storage. Gerada
   // no navegador pro fluxo manual (gerarThumbnail, thumbnail.ts) ou pelo
   // próprio Google Drive pro fluxo automático (baixarThumbnailDrive,
-  // drive.ts). É a ÚNICA coisa que a tela de Publicações usa pra desenhar o
+  // drive.ts). É a ÚNICA coisa que a tela do Feed usa pra desenhar o
   // preview — nunca cai pro arquivo original, pra não gastar egress do
-  // Storage à toa (ver MiniaturaMidia em PublicacoesClient.tsx). Some
+  // Storage à toa (ver /api/miniatura). Some
   // sozinha ~30 dias após a publicação (ver supabase/thumbnails.sql).
   thumbnail_data_url: string | null;
   created_at: string;
@@ -144,7 +144,8 @@ export interface FeedPostAccount {
 // conta(s)-alvo (com o nome da conta) embutidas, pra não precisar de consultas
 // extras pra montar a lista.
 export interface FeedPostComDetalhes extends FeedPost {
-  feed_post_media: FeedPostMedia[];
+  // A miniatura não vem junto: ver urlMiniatura (lib/miniatura.ts).
+  feed_post_media: Omit<FeedPostMedia, "thumbnail_data_url">[];
   feed_post_accounts: (FeedPostAccount & { accounts: Pick<Account, "id" | "name" | "ig_username"> })[];
 }
 

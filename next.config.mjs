@@ -11,16 +11,16 @@ const cabecalhosDeSeguranca = [
 
 const nextConfig = {
   async headers() {
-    return [{ source: "/:path*", headers: cabecalhosDeSeguranca }];
+    return [
+      { source: "/:path*", headers: cabecalhosDeSeguranca },
+      // Logo da tela de abertura: fica no aparelho por um dia (e, depois disso, o app
+      // abre com a cópia guardada enquanto confere se mudou).
+      { source: "/loading-icon.png", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }] },
+    ];
   },
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "*.supabase.co",
-      },
-    ],
-  },
+  // O otimizador de imagens do Next (/_next/image) fica desligado: o app não usa
+  // (as miniaturas são nossas, em /api/miniatura) e ele tem falhas de segurança conhecidas.
+  images: { unoptimized: true },
 };
 
 export default nextConfig;

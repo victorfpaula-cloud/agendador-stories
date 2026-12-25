@@ -1,42 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { IconeSetaBaixo } from "@/components/ui/Icones";
+import Miniatura from "@/components/ui/Miniatura";
 import Switch from "@/components/ui/Switch";
+import { cx } from "@/components/ui/cx";
+import { chamarApi, corpoJson } from "@/lib/chamarApi";
 import { DIAS_SEMANA } from "@/lib/days";
 import { prepararImagem } from "@/lib/imagemCliente";
 import { enviarMidiaDireto } from "@/lib/uploadDireto";
 import { gerarThumbnail } from "@/lib/thumbnail";
+import { urlMiniatura } from "@/lib/miniatura";
 import { confirmarProporcaoStory } from "@/lib/proporcao";
 import type { StoryCicloCategoria, StoryCicloHorario, StoryCicloItem } from "@/types/database";
 
 export type CategoriaComHorarios = StoryCicloCategoria & { story_ciclo_horario: StoryCicloHorario[] };
 export type Contagem = { total: number; usadas: number };
+// Artes mostradas na linha da categoria fechada: as primeiras da fila.
+export type Previa = { id: string; media_url: string };
+type ItemDaGaleria = Omit<StoryCicloItem, "thumbnail_data_url"> & { arquivo_faltando?: boolean };
 
-async function chamarApi(input: string, init?: RequestInit) {
-  let res: Response;
-  try {
-    res = await fetch(input, init);
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique sua internet e tente de novo.");
-  }
+type MudarItens = (atual: ItemDaGaleria[]) => ItemDaGaleria[];
 
-  if (res.status === 401 || res.redirected || res.url.includes("/login")) {
-    throw new Error("Sua sessão expirou. Atualize a página e faça login de novo.");
-  }
-
-  let json: any = null;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error("O servidor respondeu de um jeito inesperado. Atualize a página e tente de novo.");
-  }
-
-  if (!res.ok) {
-    throw new Error(json?.erro || "Ocorreu um erro. Tente novamente.");
-  }
-
-  return json;
-}
+const MAX_PREVIAS = 3;
 
 const dataBR = (d: string) => d.split("-").reverse().join("/");
 
@@ -57,24 +43,58 @@ function formatarHora(horario: string): string {
   return horario.slice(0, 5);
 }
 
+// "Todos os dias", "Seg a Sex" ou "Seg, Qua, Sex".
+function textoDosDias(dias: number[]): string {
+  const d = [...dias].sort((a, b) => a - b);
+  if (d.length === 7) return "Todos os dias";
+  const curto = (n: number) => DIAS_SEMANA.find((x) => x.value === n)?.curto ?? "";
+  if (d.length >= 3 && d[d.length - 1] - d[0] === d.length - 1) return `${curto(d[0])} a ${curto(d[d.length - 1])}`;
+  return d.map(curto).join(", ");
+}
+
+function textoDosHorarios(horarios: StoryCicloHorario[]): string {
+  const ativos = horarios.filter((h) => h.is_active).map((h) => formatarHora(h.horario)).sort();
+  if (ativos.length === 0) return "sem horário";
+  return ativos.length > 4 ? `${ativos.slice(0, 3).join(", ")} e mais ${ativos.length - 3}` : ativos.join(", ");
+}
+
+// Mesma ordem do motor: primeiro as nunca usadas, depois a que saiu há mais tempo.
+function primeirasDaFila(itens: ItemDaGaleria[]): Previa[] {
+  return [...itens].sort((a, b) => (a.usado_em ?? "").localeCompare(b.usado_em ?? "")).slice(0, MAX_PREVIAS);
+}
+
 export default function CicloClient({
   accountId,
   initialCategorias,
   initialContagens,
+  previas,
+  abrirInicial,
   abrirNovaInicial = false,
 }: {
   accountId: string;
   initialCategorias: CategoriaComHorarios[];
   initialContagens: Record<string, Contagem>;
+  previas: Record<string, Previa[]>;
+  // Categoria que já chega aberta (link vindo da tela Hoje ou da Semana fixa).
+  abrirInicial?: string;
   // Vem do botão "+" (criação rápida): já abre o formulário de nova categoria.
   abrirNovaInicial?: boolean;
 }) {
   const [categorias, setCategorias] = useState<CategoriaComHorarios[]>(initialCategorias);
   const [contagens, setContagens] = useState<Record<string, Contagem>>(initialContagens);
+  const [abertas, setAbertas] = useState<string[]>(abrirInicial ? [abrirInicial] : []);
   const [criando, setCriando] = useState(abrirNovaInicial);
   const [nomeNovo, setNomeNovo] = useState("");
   const [salvandoNovo, setSalvandoNovo] = useState(false);
   const [erroNovo, setErroNovo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (abrirInicial) document.getElementById(`categoria-${abrirInicial}`)?.scrollIntoView({ block: "start" });
+  }, [abrirInicial]);
+
+  function alternar(id: string) {
+    setAbertas((atual) => (atual.includes(id) ? atual.filter((a) => a !== id) : [...atual, id]));
+  }
 
   async function criarCategoria() {
     const nome = nomeNovo.trim();
@@ -85,13 +105,11 @@ export default function CicloClient({
     setErroNovo(null);
     setSalvandoNovo(true);
     try {
-      const json = await chamarApi(`/api/accounts/${accountId}/ciclo-categorias`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome }),
-      });
+      const json = await chamarApi(`/api/accounts/${accountId}/ciclo-categorias`, corpoJson("POST", { nome }));
       setCategorias((atual) => [...atual, json.categoria as CategoriaComHorarios]);
       setContagens((atual) => ({ ...atual, [json.categoria.id]: { total: 0, usadas: 0 } }));
+      // Já abre: o próximo passo é pôr as artes e os horários.
+      setAbertas((atual) => [...atual, json.categoria.id]);
       setNomeNovo("");
       setCriando(false);
     } catch (err) {
@@ -114,28 +132,30 @@ export default function CicloClient({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {categorias.length === 0 && !criando && (
         <div className="rounded-xl2 border-2 border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
           Nenhuma categoria ainda. Cria uma pra começar a subir as imagens.
         </div>
       )}
 
-      {categorias.map((categoria) => (
-        <CategoriaCard
-          key={categoria.id}
-          categoria={categoria}
-          contagem={contagens[categoria.id] ?? { total: 0, usadas: 0 }}
-          onAtualizar={aoAtualizarCategoria}
-          onApagar={aoApagarCategoria}
-          onContagemMudou={(delta) =>
-            setContagens((atual) => {
-              const atual2 = atual[categoria.id] ?? { total: 0, usadas: 0 };
-              return { ...atual, [categoria.id]: { total: atual2.total + delta.total, usadas: atual2.usadas + delta.usadas } };
-            })
-          }
-        />
-      ))}
+      {categorias.length > 0 && (
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
+          {categorias.map((categoria) => (
+            <CategoriaCard
+              key={categoria.id}
+              categoria={categoria}
+              contagem={contagens[categoria.id] ?? { total: 0, usadas: 0 }}
+              previasIniciais={previas[categoria.id] ?? []}
+              aberta={abertas.includes(categoria.id)}
+              onAlternar={() => alternar(categoria.id)}
+              onAtualizar={aoAtualizarCategoria}
+              onApagar={aoApagarCategoria}
+              onContagem={(nova) => setContagens((atual) => ({ ...atual, [categoria.id]: nova }))}
+            />
+          ))}
+        </div>
+      )}
 
       {criando ? (
         <div className="rounded-xl2 bg-white p-4 shadow-sm ring-1 ring-slate-200">
@@ -148,7 +168,7 @@ export default function CicloClient({
               disabled={salvandoNovo}
               placeholder="Ex: Almoço"
               autoFocus
-              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+              className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
             />
           </label>
           {erroNovo && <p className="mt-1.5 text-xs text-red-600">{erroNovo}</p>}
@@ -157,7 +177,7 @@ export default function CicloClient({
               type="button"
               onClick={criarCategoria}
               disabled={salvandoNovo}
-              className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+              className="min-h-[44px] rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
             >
               {salvandoNovo ? "Criando…" : "Criar"}
             </button>
@@ -169,7 +189,7 @@ export default function CicloClient({
                 setNomeNovo("");
               }}
               disabled={salvandoNovo}
-              className="rounded-lg px-4 py-1.5 text-sm font-medium text-slate-500 hover:text-slate-700"
+              className="min-h-[44px] rounded-xl px-4 text-sm font-medium text-slate-500 hover:text-slate-700"
             >
               Cancelar
             </button>
@@ -191,21 +211,140 @@ export default function CicloClient({
 function CategoriaCard({
   categoria,
   contagem,
+  previasIniciais,
+  aberta,
+  onAlternar,
   onAtualizar,
   onApagar,
-  onContagemMudou,
+  onContagem,
 }: {
   categoria: CategoriaComHorarios;
   contagem: Contagem;
+  previasIniciais: Previa[];
+  aberta: boolean;
+  onAlternar: () => void;
   onAtualizar: (categoria: CategoriaComHorarios) => void;
   onApagar: (id: string) => void;
-  onContagemMudou: (delta: Contagem) => void;
+  onContagem: (nova: Contagem) => void;
+}) {
+  const [alternandoAtiva, setAlternandoAtiva] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [itens, setItens] = useState<ItemDaGaleria[] | null>(null);
+  const [erroGaleria, setErroGaleria] = useState<string | null>(null);
+
+  // As artes só são buscadas quando a categoria é aberta pela primeira vez.
+  async function carregarItens() {
+    setErroGaleria(null);
+    try {
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}/itens`);
+      mudarItens(() => json.itens as ItemDaGaleria[]);
+    } catch (err) {
+      setErroGaleria(err instanceof Error ? err.message : "Erro ao carregar a galeria.");
+    }
+  }
+  // Parte sempre da lista mais nova: dá para apagar uma arte enquanto outras sobem.
+  const lista = useRef<ItemDaGaleria[]>([]);
+  function mudarItens(mudar: MudarItens) {
+    const novos = mudar(lista.current);
+    lista.current = novos;
+    setItens(novos);
+    onContagem({ total: novos.length, usadas: novos.filter((i) => i.usado_em).length });
+  }
+  useEffect(() => {
+    if (aberta && itens === null) carregarItens();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aberta]);
+
+  async function alternarAtiva() {
+    setAlternandoAtiva(true);
+    setErro(null);
+    try {
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, corpoJson("PATCH", { ativa: !categoria.ativa }));
+      onAtualizar(json.categoria as CategoriaComHorarios);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao ligar/desligar a categoria.");
+    } finally {
+      setAlternandoAtiva(false);
+    }
+  }
+
+  const previas = itens ? primeirasDaFila(itens) : previasIniciais;
+  const periodo = textoDoPeriodo(categoria);
+
+  return (
+    <section
+      id={`categoria-${categoria.id}`}
+      data-categoria={categoria.nome}
+      className={cx("scroll-mt-3 rounded-xl2 bg-white shadow-sm ring-1 ring-slate-200", aberta && "lg:col-span-2")}
+    >
+      <div className="flex items-center gap-2 p-3">
+        <button type="button" onClick={onAlternar} aria-expanded={aberta} className={cx("flex min-w-0 flex-1 items-center gap-3 text-left", !categoria.ativa && "opacity-60")}>
+          <span className="flex shrink-0 -space-x-6">
+            {previas.length === 0 ? (
+              <Miniatura url={null} className="h-14 w-10" />
+            ) : (
+              previas.map((p) => <Miniatura key={p.id} url={urlMiniatura("arte", p.id, p.media_url)} className="h-14 w-10 ring-2 ring-white" />)
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block break-words text-sm font-semibold text-ink">{categoria.nome}</span>
+            <span className="block break-words text-xs text-slate-500">
+              {textoDosDias(categoria.dias_semana)} · {textoDosHorarios(categoria.story_ciclo_horario)}
+            </span>
+            <span className="block text-xs text-slate-400">
+              {contagem.total === 0 ? "Nenhuma arte ainda" : `${contagem.total} ${contagem.total === 1 ? "arte" : "artes"} · ${contagem.total - contagem.usadas} ${contagem.total - contagem.usadas === 1 ? "nunca usada" : "nunca usadas"}`}
+            </span>
+            {!categoria.ativa ? (
+              <span className="block text-xs font-medium text-amber-700">Pausada: não publica nada agora</span>
+            ) : (
+              periodo && <span className="block text-xs font-medium text-amber-700">{periodo}</span>
+            )}
+          </span>
+          <IconeSetaBaixo className={cx("h-4 w-4 shrink-0 text-slate-400 transition-transform", aberta && "rotate-180")} />
+        </button>
+        <InterruptorAtiva ativa={categoria.ativa} alternando={alternandoAtiva} onClick={alternarAtiva} />
+      </div>
+      {erro && <p className="px-3 pb-3 text-xs text-red-600">{erro}</p>}
+
+      {aberta && (
+        <CategoriaAberta
+          categoria={categoria}
+          itens={itens}
+          erroGaleria={erroGaleria}
+          onItens={mudarItens}
+          onRecarregar={carregarItens}
+          onAtualizar={onAtualizar}
+          onApagar={onApagar}
+        />
+      )}
+    </section>
+  );
+}
+
+const TITULO = "mb-1.5 block text-xs font-medium text-slate-500";
+
+// Tudo o que se mexe em uma categoria. "Apagar" fica por último, longe do interruptor.
+function CategoriaAberta({
+  categoria,
+  itens,
+  erroGaleria,
+  onItens,
+  onRecarregar,
+  onAtualizar,
+  onApagar,
+}: {
+  categoria: CategoriaComHorarios;
+  itens: ItemDaGaleria[] | null;
+  erroGaleria: string | null;
+  onItens: (mudar: MudarItens) => void;
+  onRecarregar: () => Promise<void>;
+  onAtualizar: (categoria: CategoriaComHorarios) => void;
+  onApagar: (id: string) => void;
 }) {
   const [editandoNome, setEditandoNome] = useState(false);
   const [nomeEdicao, setNomeEdicao] = useState(categoria.nome);
   const [salvandoNome, setSalvandoNome] = useState(false);
   const [salvandoDias, setSalvandoDias] = useState(false);
-  const [alternandoAtiva, setAlternandoAtiva] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [apagando, setApagando] = useState(false);
 
@@ -217,10 +356,7 @@ function CategoriaCard({
   const [novoHorario, setNovoHorario] = useState("");
   const [adicionandoHorario, setAdicionandoHorario] = useState(false);
 
-  const [galeriaAberta, setGaleriaAberta] = useState(false);
-  const [itens, setItens] = useState<StoryCicloItem[] | null>(null);
-  const [ampliado, setAmpliado] = useState<StoryCicloItem | null>(null);
-  const [carregandoGaleria, setCarregandoGaleria] = useState(false);
+  const [ampliado, setAmpliado] = useState<ItemDaGaleria | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [progresso, setProgresso] = useState<string | null>(null);
 
@@ -233,34 +369,13 @@ function CategoriaCard({
     setErro(null);
     setSalvandoNome(true);
     try {
-      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome }),
-      });
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, corpoJson("PATCH", { nome }));
       onAtualizar(json.categoria as CategoriaComHorarios);
       setEditandoNome(false);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao salvar o nome.");
     } finally {
       setSalvandoNome(false);
-    }
-  }
-
-  async function alternarAtiva() {
-    setAlternandoAtiva(true);
-    setErro(null);
-    try {
-      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ativa: !categoria.ativa }),
-      });
-      onAtualizar(json.categoria as CategoriaComHorarios);
-    } catch (err) {
-      setErro(err instanceof Error ? err.message : "Erro ao ligar/desligar a categoria.");
-    } finally {
-      setAlternandoAtiva(false);
     }
   }
 
@@ -272,11 +387,7 @@ function CategoriaCard({
     setSalvandoDias(true);
     setErro(null);
     try {
-      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ diasSemana: novosDias }),
-      });
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, corpoJson("PATCH", { diasSemana: novosDias }));
       onAtualizar(json.categoria as CategoriaComHorarios);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao salvar os dias da semana.");
@@ -289,11 +400,7 @@ function CategoriaCard({
     setSalvandoPeriodo(true);
     setErro(null);
     try {
-      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ validaDe: de || null, validaAte: ate || null }),
-      });
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}`, corpoJson("PATCH", { validaDe: de || null, validaAte: ate || null }));
       onAtualizar(json.categoria as CategoriaComHorarios);
       setValidaDe(de);
       setValidaAte(ate);
@@ -323,11 +430,7 @@ function CategoriaCard({
     setAdicionandoHorario(true);
     setErro(null);
     try {
-      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}/horarios`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ horario: novoHorario }),
-      });
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}/horarios`, corpoJson("POST", { horario: novoHorario }));
       onAtualizar({ ...categoria, story_ciclo_horario: [...categoria.story_ciclo_horario, json.horario as StoryCicloHorario] });
       setNovoHorario("");
     } catch (err) {
@@ -338,48 +441,32 @@ function CategoriaCard({
   }
 
   async function alternarHorarioAtivo(horario: StoryCicloHorario) {
+    setErro(null);
     try {
-      const json = await chamarApi(`/api/ciclo-horarios/${horario.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: !horario.is_active }),
-      });
+      const json = await chamarApi(`/api/ciclo-horarios/${horario.id}`, corpoJson("PATCH", { isActive: !horario.is_active }));
       onAtualizar({
         ...categoria,
         story_ciclo_horario: categoria.story_ciclo_horario.map((h) => (h.id === horario.id ? (json.horario as StoryCicloHorario) : h)),
       });
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao atualizar o horário.");
+      setErro(err instanceof Error ? err.message : "Erro ao atualizar o horário.");
     }
   }
 
-  async function apagarHorario(id: string) {
-    if (!confirm("Apagar esse horário?")) return;
+  async function apagarHorario(horario: StoryCicloHorario) {
+    if (!confirm(`Apagar o horário ${formatarHora(horario.horario)}?`)) return;
+    setErro(null);
     try {
-      await chamarApi(`/api/ciclo-horarios/${id}`, { method: "DELETE" });
-      onAtualizar({ ...categoria, story_ciclo_horario: categoria.story_ciclo_horario.filter((h) => h.id !== id) });
+      await chamarApi(`/api/ciclo-horarios/${horario.id}`, { method: "DELETE" });
+      onAtualizar({ ...categoria, story_ciclo_horario: categoria.story_ciclo_horario.filter((h) => h.id !== horario.id) });
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao apagar o horário.");
+      setErro(err instanceof Error ? err.message : "Erro ao apagar o horário.");
     }
   }
 
-  async function abrirGaleria() {
-    setGaleriaAberta((atual) => !atual);
-    if (itens !== null || galeriaAberta) return;
-    setCarregandoGaleria(true);
-    try {
-      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}/itens`);
-      setItens(json.itens as StoryCicloItem[]);
-    } catch (err) {
-      setErro(err instanceof Error ? err.message : "Erro ao carregar a galeria.");
-    } finally {
-      setCarregandoGaleria(false);
-    }
-  }
-
-  async function enviarArquivos(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    if (!(await confirmarProporcaoStory(Array.from(files)))) return;
+  async function enviarArquivos(files: File[]) {
+    if (files.length === 0) return;
+    if (!(await confirmarProporcaoStory(files))) return;
     setEnviando(true);
     setErro(null);
     try {
@@ -391,14 +478,8 @@ function CategoriaCard({
         const resultado = await enviarMidiaDireto(arquivoFinal, { bucket: "story-media", pasta: `ciclo/${categoria.id}` });
         enviados.push({ ...resultado, thumbnailDataUrl });
       }
-      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}/itens`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itens: enviados }),
-      });
-      const novos = json.itens as StoryCicloItem[];
-      setItens((atual) => [...(atual ?? []), ...novos]);
-      onContagemMudou({ total: novos.length, usadas: 0 });
+      const json = await chamarApi(`/api/ciclo-categorias/${categoria.id}/itens`, corpoJson("POST", { itens: enviados }));
+      onItens((atual) => [...atual, ...(json.itens as ItemDaGaleria[])]);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao enviar os arquivos.");
     } finally {
@@ -409,248 +490,226 @@ function CategoriaCard({
 
   // Acha imagens repetidas (pela aparência) e, se confirmar, remove as sobras.
   async function removerDuplicadas() {
+    setErro(null);
     try {
-      const previa = await chamarApi(`/api/ciclo-categorias/${categoria.id}/duplicadas`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmar: false }),
-      });
+      const rota = `/api/ciclo-categorias/${categoria.id}/duplicadas`;
+      const previa = await chamarApi(rota, corpoJson("POST", { confirmar: false }));
       if (!previa.duplicadas) {
         alert("Nenhuma imagem duplicada nessa categoria.");
         return;
       }
       const msg =
-        `Achei ${previa.duplicadas} imagem(ns) duplicada(s)` +
-        (previa.semArquivo ? ` (${previa.semArquivo} delas sem arquivo)` : "") +
+        (previa.duplicadas === 1 ? "Achei 1 imagem duplicada" : `Achei ${previa.duplicadas} imagens duplicadas`) +
+        (previa.semArquivo ? ` (${previa.semArquivo} sem arquivo)` : "") +
         ". Vou manter a melhor de cada grupo e remover as outras. Continuar?";
       if (!confirm(msg)) return;
-      await chamarApi(`/api/ciclo-categorias/${categoria.id}/duplicadas`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmar: true }),
-      });
-      window.location.reload();
+      await chamarApi(rota, corpoJson("POST", { confirmar: true }));
+      await onRecarregar();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao remover duplicadas.");
+      setErro(err instanceof Error ? err.message : "Erro ao remover duplicadas.");
     }
   }
 
-  async function apagarItem(item: StoryCicloItem) {
+  async function apagarItem(item: ItemDaGaleria) {
     if (!confirm("Remover essa imagem da categoria?")) return;
     try {
       await chamarApi(`/api/ciclo-itens/${item.id}`, { method: "DELETE" });
-      setItens((atual) => (atual ?? []).filter((i) => i.id !== item.id));
-      onContagemMudou({ total: -1, usadas: item.usado_em ? -1 : 0 });
+      onItens((atual) => atual.filter((i) => i.id !== item.id));
     } catch (err) {
       alert(err instanceof Error ? err.message : "Erro ao remover a imagem.");
     }
   }
 
   return (
-    <div className={`rounded-xl2 bg-white p-4 shadow-sm ring-1 ring-slate-200 transition ${categoria.ativa ? "" : "opacity-60"}`}>
-      <div className="flex items-start justify-between gap-2">
-        {editandoNome ? (
-          <div className="flex flex-1 items-center gap-2">
-            <input
-              type="text"
-              value={nomeEdicao}
-              onChange={(e) => setNomeEdicao(e.target.value)}
-              disabled={salvandoNome}
-              autoFocus
-              className="w-full rounded-md border border-slate-300 px-2 py-1 text-sm font-medium"
-            />
-            <button type="button" onClick={salvarNome} disabled={salvandoNome} className="shrink-0 text-xs font-medium text-brand-600 hover:text-brand-700">
-              Salvar
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setNomeEdicao(categoria.nome);
-              setEditandoNome(true);
-            }}
-            className="text-left font-medium text-slate-900 hover:text-brand-600"
-          >
-            {categoria.nome}
-          </button>
-        )}
-        <div className="flex shrink-0 items-center gap-3">
-          <InterruptorAtiva ativa={categoria.ativa} alternando={alternandoAtiva} onClick={alternarAtiva} />
-          <button
-            type="button"
-            onClick={apagarCategoria}
-            disabled={apagando}
-            className="text-xs font-medium text-red-500 hover:text-red-700 disabled:opacity-60"
-          >
-            {apagando ? "…" : "Apagar"}
-          </button>
-        </div>
-      </div>
-
-      <p className="mt-1 text-xs text-slate-400">
-        {categoria.ativa ? "" : "Pausada — o robô não publica nada dela agora. "}
-        {contagem.total === 0
-          ? "Nenhuma imagem ainda"
-          : `${contagem.total} imagem(ns) · ${contagem.total - contagem.usadas} nunca usada(s)`}
-      </p>
-
-      <div className="mt-3">
-        <span className="mb-1 block text-xs font-medium text-slate-500">Dias da semana</span>
-        <div className="flex flex-wrap gap-1.5">
-          {DIAS_SEMANA.map((dia) => {
-            const ativo = categoria.dias_semana.includes(dia.value);
-            return (
-              <button
-                key={dia.value}
-                type="button"
-                onClick={() => alternarDia(dia.value)}
-                disabled={salvandoDias}
-                className={`rounded-full px-2.5 py-1 text-xs font-medium transition disabled:opacity-60 ${
-                  ativo ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-400"
-                }`}
-              >
-                {dia.curto}
+    <div className="space-y-4 border-t border-slate-100 p-3 sm:p-4">
+      <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-x-8 lg:gap-y-4 lg:space-y-0">
+        <div>
+          <span className={TITULO}>Nome</span>
+          {editandoNome ? (
+            <div className="flex items-center gap-2">
+              <input type="text" value={nomeEdicao} onChange={(e) => setNomeEdicao(e.target.value)} disabled={salvandoNome} autoFocus aria-label="Nome da categoria" className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-sm font-medium" />
+              <button type="button" onClick={salvarNome} disabled={salvandoNome} className="min-h-[44px] shrink-0 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+                {salvandoNome ? "Salvando…" : "Salvar"}
               </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="mt-3">
-        <span className="mb-1 block text-xs font-medium text-slate-500">Horários</span>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {categoria.story_ciclo_horario
-            .slice()
-            .sort((a, b) => a.horario.localeCompare(b.horario))
-            .map((horario) => (
-              <span
-                key={horario.id}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
-                  horario.is_active ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-400 line-through"
-                }`}
+            </div>
+          ) : (
+            <div className="flex min-h-[44px] items-center justify-between gap-2">
+              <span className="min-w-0 break-words text-sm font-medium text-slate-900">{categoria.nome}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setNomeEdicao(categoria.nome);
+                  setEditandoNome(true);
+                }}
+                className="min-h-[44px] shrink-0 rounded-xl px-3 text-sm font-medium text-brand-600 hover:bg-brand-50"
               >
-                <button type="button" onClick={() => alternarHorarioAtivo(horario)} title={horario.is_active ? "Pausar" : "Reativar"}>
-                  {formatarHora(horario.horario)}
+                Renomear
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <span className={TITULO}>Dias da semana</span>
+          <div className="grid grid-cols-7 gap-1">
+            {DIAS_SEMANA.map((dia) => {
+              const ativo = categoria.dias_semana.includes(dia.value);
+              return (
+                <button
+                  key={dia.value}
+                  type="button"
+                  onClick={() => alternarDia(dia.value)}
+                  disabled={salvandoDias}
+                  aria-pressed={ativo}
+                  className={cx("h-11 rounded-xl text-xs font-semibold transition disabled:opacity-60", ativo ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-400")}
+                >
+                  {dia.curto}
                 </button>
-                <button type="button" onClick={() => apagarHorario(horario.id)} className="text-slate-400 hover:text-red-500" title="Apagar">
-                  ×
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <span className={TITULO}>Horários (toque para pausar ou religar)</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {categoria.story_ciclo_horario
+              .slice()
+              .sort((a, b) => a.horario.localeCompare(b.horario))
+              .map((horario) => (
+                <span
+                  key={horario.id}
+                  className={cx("flex h-11 items-center rounded-xl text-sm font-medium tabular-nums", horario.is_active ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-400")}
+                >
+                  <button type="button" onClick={() => alternarHorarioAtivo(horario)} title={horario.is_active ? "Pausar" : "Reativar"} className={cx("h-full pl-3 pr-1", !horario.is_active && "line-through")}>
+                    {formatarHora(horario.horario)}
+                  </button>
+                  <button type="button" onClick={() => apagarHorario(horario)} title="Apagar" aria-label={`Apagar o horário ${formatarHora(horario.horario)}`} className="h-full w-9 text-lg leading-none opacity-50 hover:text-red-600 hover:opacity-100">
+                    ×
+                  </button>
+                </span>
+              ))}
+            <span className="flex items-center gap-2">
+              <input type="time" value={novoHorario} onChange={(e) => setNovoHorario(e.target.value)} disabled={adicionandoHorario} aria-label="Novo horário" className="h-11 w-[6.75rem] rounded-xl border border-slate-300 px-2 text-sm" />
+              <button
+                type="button"
+                onClick={adicionarHorario}
+                disabled={adicionandoHorario || !novoHorario}
+                className="min-h-[44px] rounded-xl border border-slate-200 px-3 text-sm font-medium text-slate-600 hover:border-brand-300 hover:text-brand-600 disabled:opacity-60"
+              >
+                + horário
+              </button>
+            </span>
+          </div>
+        </div>
+
+        <div>
+          <span className={TITULO}>Período (opcional)</span>
+          {!periodoAberto ? (
+            <div className="flex min-h-[44px] items-center justify-between gap-2 text-sm text-slate-600">
+              <span>{textoDoPeriodo(categoria) || "Sem data para acabar."}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setValidaDe(categoria.valida_de ?? "");
+                  setValidaAte(categoria.valida_ate ?? "");
+                  setErro(null);
+                  setPeriodoAberto(true);
+                }}
+                className="min-h-[44px] shrink-0 rounded-xl px-3 text-sm font-medium text-brand-600 hover:bg-brand-50"
+              >
+                {categoria.valida_de || categoria.valida_ate ? "Alterar" : "Definir"}
+              </button>
+            </div>
+          ) : (
+            <div data-periodo className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block min-w-0">
+                  <span className="mb-1 block text-xs text-slate-500">Começa em</span>
+                  <input type="date" value={validaDe} onChange={(e) => setValidaDe(e.target.value)} disabled={salvandoPeriodo} className="h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2 text-sm" />
+                </label>
+                <label className="block min-w-0">
+                  <span className="mb-1 block text-xs text-slate-500">Último dia</span>
+                  <input type="date" value={validaAte} min={validaDe || undefined} onChange={(e) => setValidaAte(e.target.value)} disabled={salvandoPeriodo} className="h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-2 text-sm" />
+                </label>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">Fora do período a categoria não publica. As artes e os horários continuam guardados.</p>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                {(categoria.valida_de || categoria.valida_ate) && (
+                  <button type="button" onClick={() => salvarPeriodo("", "")} disabled={salvandoPeriodo} className="mr-auto min-h-[44px] rounded-xl text-sm text-red-600">
+                    Tirar período
+                  </button>
+                )}
+                <button type="button" onClick={() => { setErro(null); setPeriodoAberto(false); }} disabled={salvandoPeriodo} className="min-h-[44px] rounded-xl px-3 text-sm text-slate-600 hover:bg-slate-100">
+                  Cancelar
                 </button>
-              </span>
-            ))}
-          <input
-            type="time"
-            value={novoHorario}
-            onChange={(e) => setNovoHorario(e.target.value)}
-            disabled={adicionandoHorario}
-            className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-          />
-          <button
-            type="button"
-            onClick={adicionarHorario}
-            disabled={adicionandoHorario || !novoHorario}
-            className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-500 hover:border-brand-300 hover:text-brand-600 disabled:opacity-60"
-          >
-            + horário
-          </button>
+                <button type="button" onClick={(e) => {
+                  // Data pela metade chega como vazia: sem isto, apagaria o limite.
+                  const campos = e.currentTarget.closest("[data-periodo]")?.querySelectorAll<HTMLInputElement>('input[type="date"]');
+                  if (Array.from(campos ?? []).some((c) => c.validity.badInput)) return setErro("Data incompleta. Preencha dia, mês e ano, ou deixe em branco.");
+                  salvarPeriodo(validaDe, validaAte);
+                }} disabled={salvandoPeriodo} className="min-h-[44px] rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
+                  {salvandoPeriodo ? "Salvando…" : "Salvar"}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="mt-3">
-        <span className="mb-1 block text-xs font-medium text-slate-500">Período (opcional)</span>
-        {!periodoAberto ? (
-          <p className="text-xs text-slate-500">
-            {textoDoPeriodo(categoria) || "Sem data para acabar."}{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setValidaDe(categoria.valida_de ?? "");
-                setValidaAte(categoria.valida_ate ?? "");
-                setErro(null);
-                setPeriodoAberto(true);
-              }}
-              className="font-medium text-brand-600 hover:text-brand-700"
-            >
-              {categoria.valida_de || categoria.valida_ate ? "Alterar" : "Definir"}
+      {erro && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">{erro}</p>}
+
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-slate-500">Imagens e vídeos</span>
+          {itens && itens.length > 1 && (
+            <button type="button" onClick={removerDuplicadas} className="min-h-[44px] rounded-xl px-2 text-sm font-medium text-brand-600 hover:bg-brand-50">
+              Remover duplicadas
+            </button>
+          )}
+        </div>
+        <label className={cx("mb-3 flex min-h-[48px] cursor-pointer items-center justify-center rounded-xl bg-brand-50 px-4 text-sm font-semibold text-brand-700 hover:bg-brand-100", (enviando || !itens) && "pointer-events-none opacity-60")}>
+          {enviando ? progresso ?? "Enviando…" : "+ Adicionar fotos e vídeos"}
+          <input
+            type="file"
+            accept="image/*,video/*"
+            multiple
+            disabled={enviando || !itens}
+            onChange={(e) => {
+              const arquivos = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              enviarArquivos(arquivos);
+            }}
+            className="hidden"
+          />
+        </label>
+
+        {erroGaleria ? (
+          <p className="text-sm text-red-600">
+            {erroGaleria}{" "}
+            <button type="button" onClick={onRecarregar} className="font-semibold underline">
+              Tentar de novo
             </button>
           </p>
+        ) : itens === null ? (
+          <p className="text-xs text-slate-400">Carregando…</p>
+        ) : itens.length === 0 ? (
+          <p className="text-xs text-slate-400">Nenhuma imagem ainda.</p>
         ) : (
-          <div data-periodo className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block min-w-0">
-                <span className="mb-1 block text-xs text-slate-500">Começa em</span>
-                <input type="date" value={validaDe} onChange={(e) => setValidaDe(e.target.value)} disabled={salvandoPeriodo} className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" />
-              </label>
-              <label className="block min-w-0">
-                <span className="mb-1 block text-xs text-slate-500">Último dia</span>
-                <input type="date" value={validaAte} min={validaDe || undefined} onChange={(e) => setValidaAte(e.target.value)} disabled={salvandoPeriodo} className="w-full min-w-0 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm" />
-              </label>
-            </div>
-            <p className="mt-2 text-xs text-slate-500">Fora do período a categoria não publica. As artes e os horários continuam guardados.</p>
-            <div className="mt-3 flex flex-wrap justify-end gap-2">
-              {(categoria.valida_de || categoria.valida_ate) && (
-                <button type="button" onClick={() => salvarPeriodo("", "")} disabled={salvandoPeriodo} className="mr-auto rounded-lg py-1.5 text-sm text-red-600">
-                  Tirar período
-                </button>
-              )}
-              <button type="button" onClick={() => { setErro(null); setPeriodoAberto(false); }} disabled={salvandoPeriodo} className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100">
-                Cancelar
-              </button>
-              <button type="button" onClick={(e) => {
-                // Data pela metade chega como vazia: sem isto, apagaria o limite.
-                const campos = e.currentTarget.closest("[data-periodo]")?.querySelectorAll<HTMLInputElement>('input[type="date"]');
-                if (Array.from(campos ?? []).some((c) => c.validity.badInput)) return setErro("Data incompleta. Preencha dia, mês e ano, ou deixe em branco.");
-                salvarPeriodo(validaDe, validaAte);
-              }} disabled={salvandoPeriodo} className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60">
-                {salvandoPeriodo ? "Salvando…" : "Salvar"}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {erro && <p className="mt-2 text-xs text-red-600">{erro}</p>}
-
-      <button type="button" onClick={abrirGaleria} className="mt-3 text-xs font-medium text-brand-600 hover:text-brand-700">
-        {galeriaAberta ? "Esconder galeria ▲" : "Ver / gerenciar imagens ▼"}
-      </button>
-
-      {galeriaAberta && (
-        <div className="mt-3 border-t border-slate-100 pt-3">
-          <label className="mb-3 block">
-            <span className="mb-1 block text-xs font-medium text-slate-500">Adicionar imagens/vídeos</span>
-            <input
-              type="file"
-              accept="image/*,video/*"
-              multiple
-              disabled={enviando}
-              onChange={(e) => enviarArquivos(e.target.files)}
-              className="block w-full text-xs text-slate-500 file:mr-2 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-brand-700"
-            />
-            {enviando && <p className="mt-1 text-xs text-slate-400">{progresso}</p>}
-          </label>
-
-          <button type="button" onClick={removerDuplicadas} className="mb-2 text-xs font-medium text-brand-600 hover:text-brand-700">
-            🧹 Remover imagens duplicadas
-          </button>
-
-          {carregandoGaleria ? (
-            <p className="text-xs text-slate-400">Carregando…</p>
-          ) : itens && itens.length > 0 ? (
-            <>
-            {itens.some((i) => (i as StoryCicloItem & { arquivo_faltando?: boolean }).arquivo_faltando) && (
+          <>
+            {itens.some((i) => i.arquivo_faltando) && (
               <p className="mb-2 rounded-md bg-red-50 px-2.5 py-1.5 text-xs text-red-700 ring-1 ring-red-200">
-                As imagens marcadas em vermelho perderam o arquivo e <strong>não entram mais no ciclo</strong>. Remova (×) e envie de novo.
+                As imagens marcadas em vermelho perderam o arquivo e <strong>não entram mais no ciclo</strong>. Remova e envie de novo.
               </p>
             )}
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-10">
               {itens.map((item) => (
                 <div key={item.id} className="group relative">
                   <button type="button" onClick={() => setAmpliado(item)} className="block w-full" aria-label="Ampliar">
-                    <MiniaturaMidia thumbnailDataUrl={item.thumbnail_data_url} />
+                    <Miniatura url={urlMiniatura("arte", item.id, item.media_url)} video={item.media_type === "VIDEO"} className="aspect-square w-full" />
                   </button>
-                  {(item as StoryCicloItem & { arquivo_faltando?: boolean }).arquivo_faltando && (
-                    <span className="absolute inset-0 flex items-end justify-center rounded-md bg-red-600/30 pb-0.5 text-[9px] font-semibold text-white ring-2 ring-red-500">
+                  {item.arquivo_faltando && (
+                    <span className="pointer-events-none absolute inset-0 flex items-end justify-center rounded-md bg-red-600/30 pb-0.5 text-[9px] font-semibold text-white ring-2 ring-red-500">
                       sem arquivo
                     </span>
                   )}
@@ -664,10 +723,12 @@ function CategoriaCard({
                       {Math.max(item.vezes_usado ?? 0, 1)}
                     </span>
                   )}
+                  {/* Só com mouse: no celular o botão era invisível e dava para acertar sem querer.
+                      Lá, remove-se tocando na imagem e em Excluir. */}
                   <button
                     type="button"
                     onClick={() => apagarItem(item)}
-                    className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/60 text-[10px] text-white opacity-0 transition group-hover:opacity-100"
+                    className="absolute right-0.5 top-0.5 hidden h-5 w-5 items-center justify-center rounded-full bg-black/60 text-xs text-white opacity-0 transition focus:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:flex"
                     title="Remover"
                   >
                     ×
@@ -675,12 +736,16 @@ function CategoriaCard({
                 </div>
               ))}
             </div>
-            </>
-          ) : (
-            <p className="text-xs text-slate-400">Nenhuma imagem ainda.</p>
-          )}
-        </div>
-      )}
+          </>
+        )}
+      </div>
+
+      <div className="border-t border-slate-100 pt-2 text-center">
+        <button type="button" onClick={apagarCategoria} disabled={apagando} className="min-h-[44px] rounded-xl px-4 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60">
+          {apagando ? "Apagando…" : "Apagar categoria"}
+        </button>
+      </div>
+
       {ampliado && (
         <AmpliarItem
           item={ampliado}
@@ -696,7 +761,7 @@ function CategoriaCard({
   );
 }
 
-function AmpliarItem({ item, onFechar, onExcluir }: { item: StoryCicloItem; onFechar: () => void; onExcluir: () => void }) {
+function AmpliarItem({ item, onFechar, onExcluir }: { item: ItemDaGaleria; onFechar: () => void; onExcluir: () => void }) {
   const [falhou, setFalhou] = useState(false);
   const ehVideo = item.media_type === "VIDEO";
   return (
@@ -715,18 +780,17 @@ function AmpliarItem({ item, onFechar, onExcluir }: { item: StoryCicloItem; onFe
           ) : !falhou && item.media_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={item.media_url} alt="" onError={() => setFalhou(true)} className="max-h-[68dvh] w-full object-contain" />
-          ) : item.thumbnail_data_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.thumbnail_data_url} alt="" className="max-h-[68dvh] w-full object-contain" />
           ) : (
-            <p className="p-8 text-sm text-slate-500">Não consegui carregar a prévia.</p>
+            // Arquivo original fora do ar: mostra pelo menos a miniatura.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={urlMiniatura("arte", item.id, item.media_url)} alt="" className="max-h-[68dvh] w-full object-contain" />
           )}
         </div>
         <div className="flex gap-2">
-          <button type="button" onClick={onFechar} className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={onFechar} className="min-h-[44px] flex-1 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             Fechar
           </button>
-          <button type="button" onClick={onExcluir} className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">
+          <button type="button" onClick={onExcluir} className="min-h-[44px] flex-1 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700">
             Excluir
           </button>
         </div>
@@ -737,20 +801,4 @@ function AmpliarItem({ item, onFechar, onExcluir }: { item: StoryCicloItem; onFe
 
 function InterruptorAtiva({ ativa, alternando, onClick }: { ativa: boolean; alternando: boolean; onClick: () => void }) {
   return <Switch ligado={ativa} desabilitado={alternando} rotulo={ativa ? "Categoria ligada — pausar" : "Categoria pausada — religar"} onChange={() => onClick()} />;
-}
-
-function MiniaturaMidia({ thumbnailDataUrl }: { thumbnailDataUrl: string | null }) {
-  if (thumbnailDataUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={thumbnailDataUrl} alt="" className="aspect-square w-full rounded-md object-cover" />;
-  }
-  return (
-    <div className="flex aspect-square w-full items-center justify-center rounded-md bg-slate-100 text-slate-400">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-        <rect x="3" y="4" width="18" height="16" rx="2.5" />
-        <circle cx="8.5" cy="9.5" r="1.5" />
-        <path d="M21 15l-5.5-5.5a1.5 1.5 0 0 0-2.1 0L3 20" />
-      </svg>
-    </div>
-  );
 }

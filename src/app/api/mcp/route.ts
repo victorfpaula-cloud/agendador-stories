@@ -36,7 +36,7 @@ async function tratar(m: Req, ctx: Contexto) {
       return ok(m.id, {
         protocolVersion: VERSOES.includes(pedida) ? pedida : VERSOES[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "social-base", version: "2.0.0" },
+        serverInfo: { name: "social-base", version: "2.1.0" },
         instructions: INSTRUCOES,
       });
     }

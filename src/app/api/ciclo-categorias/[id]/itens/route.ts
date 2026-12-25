@@ -5,6 +5,10 @@ import type { MediaType } from "@/types/database";
 
 export const maxDuration = 60;
 
+// Sem a miniatura em texto: cada uma tem endereço próprio (/api/miniatura/arte/{id})
+// e fica guardada no aparelho. Com 57 artes, a resposta caiu de 672 KB para 1 KB (compactada).
+const COLUNAS = "id, category_id, media_url, media_path, media_type, usado_em, vezes_usado, created_at";
+
 // Galeria de uma categoria — usada quando a tela expande uma categoria pra
 // gerenciar as imagens dela (a lista de categorias em si não carrega isso
 // de cara, só a contagem — ver GET /api/accounts/[id]/ciclo-categorias).
@@ -12,7 +16,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("story_ciclo_item")
-    .select("*")
+    .select(COLUNAS)
     .eq("category_id", params.id)
     .order("created_at", { ascending: true });
 
@@ -87,7 +91,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     thumbnail_data_url: i.thumbnailDataUrl ?? null,
   }));
 
-  const { data, error } = await admin.from("story_ciclo_item").insert(linhas).select("*");
+  const { data, error } = await admin.from("story_ciclo_item").insert(linhas).select(COLUNAS);
 
   if (error) {
     return NextResponse.json({ erro: error.message }, { status: 500 });

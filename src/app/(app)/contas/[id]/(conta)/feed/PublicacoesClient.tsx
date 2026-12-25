@@ -9,37 +9,16 @@ import Sheet from "@/components/ui/Sheet";
 import { IconeMaisSinal } from "@/components/ui/Icones";
 import CampoDataHora from "./CampoDataHora";
 import { normalizarColaboradores } from "@/lib/colaboradores";
+import { chamarApi, corpoJson } from "@/lib/chamarApi";
+import MensagemOriginal from "@/components/ui/MensagemOriginal";
+import Miniatura from "@/components/ui/Miniatura";
+import { cx } from "@/components/ui/cx";
+import { useAncora } from "@/components/ui/useAncora";
+import { explicarErro } from "@/lib/explicarErro";
+import { urlMiniatura } from "@/lib/miniatura";
 import type { FeedPostComDetalhes, FeedPostStatus } from "@/types/database";
 
 const BUCKET = "feed-media";
-
-// Mesmo padrão de tratamento de erro usado no resto do app: evita travar
-// silenciosamente se a sessão expirou ou o servidor respondeu algo inesperado.
-async function chamarApi(input: string, init?: RequestInit) {
-  let res: Response;
-  try {
-    res = await fetch(input, init);
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique sua internet e tente de novo.");
-  }
-
-  if (res.status === 401 || res.redirected || res.url.includes("/login")) {
-    throw new Error("Sua sessão expirou. Atualize a página e faça login de novo.");
-  }
-
-  let json: any = null;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error("O servidor respondeu de um jeito inesperado. Atualize a página e tente de novo.");
-  }
-
-  if (!res.ok) {
-    throw new Error(json?.erro || "Ocorreu um erro. Tente novamente.");
-  }
-
-  return json;
-}
 
 // Formata em pt-BR, sempre no fuso de São Paulo — mesmo padrão usado pro
 // resto do app (agoraEmSaoPaulo em src/lib/days.ts), pra bater com o
@@ -102,6 +81,8 @@ export default function PublicacoesClient({
 }) {
   const [posts, setPosts] = useState<FeedPostComDetalhes[]>(initialPosts);
   const [folhaAberta, setFolhaAberta] = useState(abrirNovoInicial);
+  // Quem vem da tela Hoje chega com o post no endereço (#post-…).
+  const ancora = useAncora();
 
   function aoCriar(post: FeedPostComDetalhes) {
     setPosts((atual) =>
@@ -132,7 +113,7 @@ export default function PublicacoesClient({
         <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500">{titulo}</h2>
         <div className="space-y-2">
           {lista.map((post) => (
-            <CardPost key={post.id} post={post} accounts={accounts} onAtualizado={aoAtualizar} onExcluido={aoExcluir} />
+            <CardPost key={post.id} post={post} accounts={accounts} destacado={ancora === `post-${post.id}`} onAtualizado={aoAtualizar} onExcluido={aoExcluir} />
           ))}
         </div>
       </div>
@@ -255,18 +236,17 @@ function ComporPost({
       }
 
       setProgresso(foiAgora ? "Enviando pra publicar…" : "Agendando…");
-      const json = await chamarApi("/api/feed-posts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const json = await chamarApi(
+        "/api/feed-posts",
+        corpoJson("POST", {
           caption,
           scheduledAt: scheduledAt.toISOString(),
           publicarAgora: foiAgora,
           accountIds,
           colaboradores,
           media: midias,
-        }),
-      });
+        })
+      );
 
       onCriado(json.post);
       setFiles([]);
@@ -297,7 +277,7 @@ function ComporPost({
             multiple
             disabled={enviando}
             onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-            className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-brand-700 hover:file:bg-brand-100"
+            className="block w-full text-sm text-slate-600 file:mr-3 file:h-11 file:rounded-xl file:border-0 file:bg-brand-50 file:px-4 file:text-sm file:font-medium file:text-brand-700 hover:file:bg-brand-100"
           />
           {/* Sem nada pra marcar: 1 vídeo vira Reels, 1 foto vira post no
               feed, 2 ou mais arquivos viram carrossel — automático. */}
@@ -325,7 +305,7 @@ function ComporPost({
             disabled={enviando}
             rows={3}
             placeholder="Legenda do post (opcional)"
-            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
           />
         </label>
 
@@ -335,21 +315,21 @@ function ComporPost({
           <span className="mb-1 block text-xs font-medium text-slate-500">
             Contas ({accountIds.length === 0 ? "nenhuma selecionada" : `${accountIds.length} selecionada(s)`})
           </span>
-          <div className="max-h-40 space-y-0.5 overflow-y-auto rounded-md border border-slate-300 p-1.5">
+          <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-300 p-1.5">
             {accounts.length === 0 && (
               <p className="px-1.5 py-1 text-xs text-slate-400">Nenhuma conta ativa disponível.</p>
             )}
             {accounts.map((conta) => (
               <label
                 key={conta.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-slate-50"
+                className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg px-2 text-sm hover:bg-slate-50"
               >
                 <input
                   type="checkbox"
                   checked={accountIds.includes(conta.id)}
                   onChange={() => alternarConta(conta.id)}
                   disabled={enviando}
-                  className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                  className="h-5 w-5 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                 />
                 <span className="text-slate-700">
                   {conta.name}
@@ -372,7 +352,7 @@ function ComporPost({
           />
         </div>
 
-        <label className="flex cursor-pointer items-start gap-2 rounded-md bg-slate-50 px-2.5 py-2 text-sm ring-1 ring-slate-200">
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm ring-1 ring-slate-200">
           <input
             type="checkbox"
             checked={publicarAgora}
@@ -381,7 +361,7 @@ function ComporPost({
               if (e.target.checked) setDataHora("");
             }}
             disabled={enviando}
-            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
           />
           <span className="text-slate-700">
             <strong>Publicar agora</strong>
@@ -395,12 +375,12 @@ function ComporPost({
           type="button"
           onClick={publicar}
           disabled={enviando}
-          className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          className="min-h-[48px] w-full rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
         >
           {enviando ? progresso ?? "Agendando…" : publicarAgora ? "Publicar agora" : "Agendar publicação"}
         </button>
 
-        {erro && <p className="text-xs text-red-600">{erro}</p>}
+        {erro && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">{erro}</p>}
       </div>
 
       {sucesso && (
@@ -430,7 +410,7 @@ function ComporPost({
                 setSucesso(null);
                 aoConcluir?.();
               }}
-              className="mt-4 w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+              className="mt-4 min-h-[48px] w-full rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
             >
               OK
             </button>
@@ -451,11 +431,13 @@ const STATUS_INFO: Record<FeedPostStatus, { cor: string; texto: string }> = {
 function CardPost({
   post,
   accounts,
+  destacado,
   onAtualizado,
   onExcluido,
 }: {
   post: FeedPostComDetalhes;
   accounts: Conta[];
+  destacado: boolean;
   onAtualizado: (post: FeedPostComDetalhes) => void;
   onExcluido: (id: string) => void;
 }) {
@@ -466,6 +448,7 @@ function CardPost({
   const midias = [...(post.feed_post_media ?? [])].sort((a, b) => a.position - b.position);
   const midia = midias[0];
   const contas = post.feed_post_accounts ?? [];
+  const comFalha = contas.filter((c) => c.status === "error" && c.error_message);
   const status = STATUS_INFO[post.status];
   const podeEditar = post.status === "pending";
   // Depois de publicado não faz mais sentido excluir por aqui (a mídia
@@ -506,15 +489,15 @@ function CardPost({
   }
 
   return (
-    <div className="flex items-start gap-3 rounded-xl2 bg-white p-3 shadow-sm ring-1 ring-slate-200">
+    <div id={`post-${post.id}`} className={cx("flex items-start gap-3 rounded-xl2 bg-white p-3 shadow-sm", destacado ? "ring-2 ring-brand-400" : "ring-1 ring-slate-200")}>
       {midia && (
-        <MiniaturaMidia thumbnailDataUrl={midia.thumbnail_data_url} />
+        <Miniatura url={urlMiniatura("feed", midia.id)} video={midia.media_type === "VIDEO"} className="h-16 w-[52px]" />
       )}
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium text-slate-700">{formatarDataHora(post.scheduled_at)}</span>
-          <span className="flex shrink-0 items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <span className="whitespace-nowrap text-sm font-medium text-slate-700">{formatarDataHora(post.scheduled_at)}</span>
+          <span className="flex shrink-0 flex-wrap items-center gap-1.5">
             {post.source === "drive" && (
               <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700">
                 Drive
@@ -533,47 +516,59 @@ function CardPost({
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${status.cor}`}>{status.texto}</span>
           </span>
         </div>
-        <p className="truncate text-xs text-slate-500">
-          {contas.map((c) => c.accounts.name).join(", ") || "Nenhuma conta"}
+        <p className="break-words text-xs text-slate-500">
+          {contas.map((c) => c.accounts.name.trim()).join(", ") || "Nenhuma conta"}
         </p>
         {post.caption && <p className="mt-1 line-clamp-2 text-xs text-slate-600">{post.caption}</p>}
         {(post.colaboradores ?? []).length > 0 && (
           <p className="mt-1 text-xs text-brand-700">Collab com {(post.colaboradores ?? []).map((c) => `@${c}`).join(", ")}</p>
         )}
-        {post.status === "error" && post.error_message && !contas.some((c) => c.status === "error" && c.error_message === post.error_message) && (
-          <p className="mt-1 text-xs text-red-600">{post.error_message}</p>
-        )}
-        {contas
-          .filter((c) => c.status === "error" && c.error_message)
-          .map((c) => (
-            <p key={c.id} className="mt-1 break-words text-xs text-red-600">
-              <strong>{c.accounts.name}:</strong> {c.error_message}
-            </p>
-          ))}
+        {comFalha.length > 0
+          ? comFalha.map((c) => <MotivoDaFalha key={c.id} conta={contas.length > 1 ? c.accounts.name.trim() : null} mensagem={c.error_message!} />)
+          : post.status === "error" && post.error_message && <MotivoDaFalha conta={null} mensagem={post.error_message} />}
 
-        <div className="mt-2 flex items-center gap-3 border-t border-slate-100 pt-2">
-          {podeEditar && (
-            <button
-              type="button"
-              onClick={() => setEditando(true)}
-              className="text-xs font-medium text-slate-500 hover:text-brand-600"
-            >
-              Editar
-            </button>
-          )}
-          {podeExcluir && (
-            <button
-              type="button"
-              onClick={excluir}
-              disabled={excluindo}
-              className="text-xs font-medium text-red-500 hover:text-red-700 disabled:opacity-60"
-            >
-              {excluindo ? "…" : "Excluir"}
-            </button>
-          )}
-        </div>
+        {(podeEditar || podeExcluir) && (
+          <div className="-mb-1 mt-2 flex items-center gap-2 border-t border-slate-100 pt-1">
+            {podeEditar && (
+              <button
+                type="button"
+                onClick={() => setEditando(true)}
+                className="-ml-3 min-h-[44px] rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-brand-600"
+              >
+                Editar
+              </button>
+            )}
+            {podeExcluir && (
+              <button
+                type="button"
+                onClick={excluir}
+                disabled={excluindo}
+                className={cx("min-h-[44px] rounded-xl px-3 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-60", !podeEditar && "-ml-3")}
+              >
+                {excluindo ? "…" : "Excluir"}
+              </button>
+            )}
+          </div>
+        )}
         {erroExclusao && <p className="mt-1 text-xs text-red-600">{erroExclusao}</p>}
       </div>
+    </div>
+  );
+}
+
+// O erro da Meta vem em inglês e técnico: aqui sai em português, com o original à mão.
+function MotivoDaFalha({ conta, mensagem }: { conta: string | null; mensagem: string }) {
+  const motivo = explicarErro(mensagem);
+  return (
+    <div className="mt-1.5 rounded-lg bg-red-50 px-2.5 py-2 text-xs text-red-700">
+      <p className="break-words">
+        <strong>
+          {conta && <>{conta}: </>}
+          {motivo?.titulo}.
+        </strong>{" "}
+        {motivo?.explicacao}
+      </p>
+      <MensagemOriginal texto={mensagem} />
     </div>
   );
 }
@@ -631,16 +626,10 @@ function EditarPost({
 
     setSalvando(true);
     try {
-      const json = await chamarApi(`/api/feed-posts/${post.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          caption,
-          scheduledAt: scheduledAt.toISOString(),
-          accountIds,
-          colaboradores,
-        }),
-      });
+      const json = await chamarApi(
+        `/api/feed-posts/${post.id}`,
+        corpoJson("PATCH", { caption, scheduledAt: scheduledAt.toISOString(), accountIds, colaboradores })
+      );
       onSalvo(json.post);
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao salvar a publicação.");
@@ -656,8 +645,8 @@ function EditarPost({
     <div className="rounded-xl2 bg-white p-3 shadow-sm ring-2 ring-brand-300">
       <div className="flex items-start gap-3">
         {midia && (
-        <MiniaturaMidia thumbnailDataUrl={midia.thumbnail_data_url} />
-      )}
+          <Miniatura url={urlMiniatura("feed", midia.id)} video={midia.media_type === "VIDEO"} className="h-16 w-[52px]" />
+        )}
         <p className="pt-1.5 text-xs text-slate-400">
           A mídia não dá pra trocar por aqui — só legenda, contas e horário. Pra trocar a mídia,
           exclua e crie de novo.
@@ -673,7 +662,7 @@ function EditarPost({
             disabled={salvando}
             rows={3}
             placeholder="Legenda do post (opcional)"
-            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
           />
         </label>
 
@@ -683,18 +672,18 @@ function EditarPost({
           <span className="mb-1 block text-xs font-medium text-slate-500">
             Contas ({accountIds.length === 0 ? "nenhuma selecionada" : `${accountIds.length} selecionada(s)`})
           </span>
-          <div className="max-h-40 space-y-0.5 overflow-y-auto rounded-md border border-slate-300 p-1.5">
+          <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-300 p-1.5">
             {accounts.map((conta) => (
               <label
                 key={conta.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-slate-50"
+                className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg px-2 text-sm hover:bg-slate-50"
               >
                 <input
                   type="checkbox"
                   checked={accountIds.includes(conta.id)}
                   onChange={() => alternarConta(conta.id)}
                   disabled={salvando}
-                  className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                  className="h-5 w-5 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                 />
                 <span className="text-slate-700">
                   {conta.name}
@@ -715,7 +704,7 @@ function EditarPost({
             type="button"
             onClick={salvar}
             disabled={salvando}
-            className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+            className="min-h-[44px] rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
           >
             {salvando ? "Salvando…" : "Salvar"}
           </button>
@@ -723,39 +712,14 @@ function EditarPost({
             type="button"
             onClick={onCancelar}
             disabled={salvando}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-50"
+            className="min-h-[44px] rounded-xl px-4 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
             Cancelar
           </button>
         </div>
 
-        {erro && <p className="text-xs text-red-600">{erro}</p>}
+        {erro && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 ring-1 ring-red-200">{erro}</p>}
       </div>
-    </div>
-  );
-}
-
-// Só mostra a miniatura pequena (gerada no navegador pro fluxo manual, ou
-// pelo próprio Google Drive pro fluxo automático — ver baixarThumbnailDrive
-// em src/lib/drive.ts). De propósito NUNCA cai pro arquivo original como
-// "preview": ele pode ter vários MB (foto em alta resolução, vídeo inteiro),
-// e usar isso só pra desenhar um quadradinho de 48x48px foi o que causou o
-// estouro de "Cached Egress" do Supabase em 02/09/2026 — cada abertura da
-// tela baixava o arquivo inteiro de novo, pra cada post sem miniatura. Sem
-// miniatura, mostra um quadradinho genérico — não é bonito, mas nunca
-// consome banda à toa.
-function MiniaturaMidia({ thumbnailDataUrl }: { thumbnailDataUrl: string | null }) {
-  if (thumbnailDataUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={thumbnailDataUrl} alt="" className="h-12 w-12 shrink-0 rounded-md object-cover" />;
-  }
-  return (
-    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-400">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
-        <rect x="3" y="4" width="18" height="16" rx="2.5" />
-        <circle cx="8.5" cy="9.5" r="1.5" />
-        <path d="M21 15l-5.5-5.5a1.5 1.5 0 0 0-2.1 0L3 20" />
-      </svg>
     </div>
   );
 }
@@ -782,9 +746,9 @@ function CampoColaboradores({
         autoCorrect="off"
         spellCheck={false}
         placeholder="@usuario (até 3, separados por vírgula)"
-        className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+        className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
       />
-      <span className="mt-1 block text-[11px] text-slate-400">
+      <span className="mt-1 block text-xs text-slate-500">
         O convite de collab sai junto com a publicação; a outra conta precisa aceitar no Instagram. Se o Instagram recusar o convite, o post sai normalmente, sem o collab, e você recebe um e-mail avisando.
       </span>
     </label>

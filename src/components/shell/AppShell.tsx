@@ -6,9 +6,8 @@ import { useState } from "react";
 import Sheet from "@/components/ui/Sheet";
 import Avatar from "@/components/ui/Avatar";
 import { cx } from "@/components/ui/cx";
+import { ContextoContas, type ContaDoMenu } from "./ContextoContas";
 import { IconeContas, IconeFoto, IconeHoje, IconeMais, IconeMaisSinal, IconeResultados, IconeSetaDireita } from "@/components/ui/Icones";
-
-export type ContaDoMenu = { id: string; name: string; ig_username: string | null; is_active: boolean; avatar_url: string | null };
 
 type ItemNav = { href: string; rotulo: string; Icone: (p: { className?: string }) => JSX.Element };
 
@@ -27,7 +26,7 @@ type Acao = { chave: string; titulo: string; descricao: string; destino: (idCont
 
 const ACOES: Acao[] = [
   { chave: "post", titulo: "Novo post no feed", descricao: "Foto, Reels ou carrossel, agora ou agendado", destino: (id) => `/contas/${id}/feed?novo=1&t=${Date.now()}` },
-  { chave: "story", titulo: "Story em datas especiais", descricao: "Um Story para um dia, vários dias ou um período", destino: (id) => `/contas/${id}/stories/datas` },
+  { chave: "story", titulo: "Story em datas especiais", descricao: "Um Story para um dia, vários dias ou um período", destino: (id) => `/contas/${id}/stories/datas?novo=1&t=${Date.now()}` },
   { chave: "categoria", titulo: "Nova categoria do Story Engine", descricao: "Um grupo de fotos que gira sozinho, sem repetir", destino: (id) => `/contas/${id}/stories/engine?nova=1&t=${Date.now()}` },
 ];
 
@@ -95,7 +94,9 @@ export default function AppShell({ contas, children }: { contas: ContaDoMenu[]; 
         </button>
       </aside>
 
-      <div className="pb-32 md:pb-0">{children}</div>
+      <div className="pb-32 md:pb-0">
+        <ContextoContas.Provider value={contas}>{children}</ContextoContas.Provider>
+      </div>
 
       {/* Barra inferior (celular) */}
       <nav

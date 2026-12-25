@@ -31,14 +31,14 @@ export default async function ResultadosPage({ searchParams }: { searchParams: {
       <Cabecalho titulo="Resultados" subtitulo={ate} />
 
       <div className="mb-4 flex items-center justify-between rounded-2xl bg-white px-2 py-1.5 shadow-sm ring-1 ring-slate-200/70">
-        <Link href={`/resultados?mes=${somarMes(mes, -1)}`} className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-50" aria-label="Mês anterior">
+        <Link href={`/resultados?mes=${somarMes(mes, -1)}`} className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-50" aria-label="Mês anterior">
           <IconeSetaEsquerda className="h-5 w-5" />
         </Link>
         <span className="text-sm font-semibold text-ink">{titulo}</span>
         {ehMesAtual ? (
-          <span className="h-9 w-9" aria-hidden="true" />
+          <span className="h-11 w-11" aria-hidden="true" />
         ) : (
-          <Link href={`/resultados?mes=${somarMes(mes, 1)}`} className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-50" aria-label="Próximo mês">
+          <Link href={`/resultados?mes=${somarMes(mes, 1)}`} className="flex h-11 w-11 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-50" aria-label="Próximo mês">
             <IconeSetaDireita className="h-5 w-5" />
           </Link>
         )}
@@ -61,14 +61,14 @@ export default async function ResultadosPage({ searchParams }: { searchParams: {
           const partes = ORDEM.filter((o) => c.porOrigem[o] > 0);
           return (
             <section key={c.id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
-              <div className="flex items-center gap-3">
+              <Link href={`/contas/${c.id}`} className="-m-2 flex min-h-[44px] items-center gap-3 rounded-xl p-2 hover:bg-slate-50">
                 <Avatar nome={c.nome} url={c.avatar} />
-                <div className="min-w-0 flex-1">
-                  <Link href={`/contas/${c.id}`} className="block truncate text-sm font-semibold text-ink hover:underline">{c.nome}</Link>
-                  {c.usuario && <p className="truncate text-xs text-slate-500">@{c.usuario}</p>}
-                </div>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-sm font-semibold text-ink">{c.nome}</span>
+                  {c.usuario && <span className="block truncate text-xs text-slate-500">@{c.usuario}</span>}
+                </span>
                 {!c.ativa && <Pill tom="pausado">Pausada</Pill>}
-              </div>
+              </Link>
 
               <div className="mt-3 flex items-end justify-between">
                 <div>
@@ -99,7 +99,7 @@ export default async function ResultadosPage({ searchParams }: { searchParams: {
 
               {c.artesTotal > 0 && (
                 <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">
-                  Story Engine: <b className="text-ink">{c.artesNovas}</b> arte(s) nova(s) de {c.artesTotal}
+                  Story Engine: <b className="text-ink">{c.artesNovas}</b> {c.artesNovas === 1 ? "arte nova" : "artes novas"} de {c.artesTotal}
                   {c.artesNovas === 0 && <span className="text-amber-700"> — já passou por todas, recomeçando</span>}
                 </p>
               )}

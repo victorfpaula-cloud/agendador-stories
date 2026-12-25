@@ -156,7 +156,7 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
     let items = [];
     await check('GET /api/ciclo-categorias/[id]/itens: fixture gallery (media exists -> arquivo_faltando=false)', async () => {
       const r = await ctx.get(`/api/ciclo-categorias/${U(4) === '' ? '' : 'a4000000-0000-4000-8000-000000000001'}/itens`); ok(r);
-      eq(r.json.itens.length, 5); assert(r.json.itens.every((i) => i.arquivo_faltando === false), 'all files exist'); assert(r.json.itens.every((i) => i.thumbnail_data_url && i.media_url), 'fields');
+      eq(r.json.itens.length, 5); assert(r.json.itens.every((i) => i.arquivo_faltando === false), 'all files exist'); assert(r.json.itens.every((i) => i.media_url && !('thumbnail_data_url' in i)), 'fields (a miniatura vem por /api/miniatura, nunca na lista)');
     });
     await check('uploads/signed-url -> storage -> POST ciclo-categorias/[id]/itens (9:16 kept as-is, 1:1 cropped to 9:16)', async () => {
       const a = await ctx.upload('story-media', `ciclo/${cat.id}`, 'a.png', STORY_PNG(11));
@@ -270,6 +270,50 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
       ok(await del(g2)); const after = (await ctx.dump('story_unico_posts')).filter((l) => l.grupo_id === g2);
       eq(after.map((l) => l.status), ['success'], 'only published day left');
     });
+    const doGrupo = async (g) => (await ctx.dump('story_unico_posts')).filter((l) => l.grupo_id === g).sort((a, b) => a.dia.localeCompare(b.dia));
+    const editar = (g, corpo) => ctx.patch(`/api/story-unico/${g}`, corpo);
+    await check('PATCH story-unico: hora, sai mesmo fechado; devolve as linhas para a tela', async () => {
+      const g = (await create({ dias: 2 }, 62)).json.linhas[0].grupo_id;
+      let r = await editar(g, { hora: '16:45' }); ok(r); eq(r.json.linhas.map((l) => Date.parse(l.scheduled_at)), [3, 4].map((n) => Date.parse(`${futureDay(n)}T16:45:00-03:00`)));
+      assert(!('thumbnail_data_url' in r.json.linhas[0]), 'no thumbnail text in the answer');
+      r = await editar(g, { ignorarDiaFechado: true }); ok(r); assert(r.json.linhas.every((l) => l.ignora_dia_fechado === true && Date.parse(l.scheduled_at) % 86400000 === Date.parse(`${futureDay(3)}T16:45:00-03:00`) % 86400000), 'hour kept');
+      await del(g);
+    });
+    await check('PATCH story-unico: período novo tira e cria dias, copiando a arte e a hora', async () => {
+      const g = (await create({ dias: 3 }, 63)).json.linhas[0].grupo_id; const antes = await doGrupo(g);
+      ok(await editar(g, { de: futureDay(4), ate: futureDay(7) })); let l = await doGrupo(g);
+      eq(l.map((x) => x.dia), [4, 5, 6, 7].map(futureDay)); eq(l[0].id, antes[1].id, 'kept days are the same rows');
+      eq(new Set(l.map((x) => x.media_path)).size, 1); assert(l.every((x) => x.thumbnail_data_url && x.status === 'pending' && Date.parse(x.scheduled_at) === Date.parse(`${x.dia}T10:00:00-03:00`)), 'art + time copied');
+      ok(await editar(g, { ate: futureDay(4) })); l = await doGrupo(g); eq(l.map((x) => x.dia), [futureDay(4)]);
+      ok(await editar(g, { de: futureDay(9) })); l = await doGrupo(g); eq(l.map((x) => x.dia), [futureDay(9)], 'one-day schedule: "de" moves the day');
+      assert(await ctx.storageHas('story-media', l[0].media_path), 'art still there'); await del(g);
+    });
+    await check('PATCH story-unico: arte nova em todos os dias; a antiga é apagada', async () => {
+      const g = (await create({ dias: 2 }, 64)).json.linhas[0].grupo_id; const velha = (await doGrupo(g))[0].media_path; const nova = await storyMedia(65, `unico/${U(2)}`);
+      ok(await editar(g, { media: nova })); const l = await doGrupo(g);
+      eq(l.map((x) => x.media_path), [nova.path, nova.path]); assert(!(await ctx.storageHas('story-media', velha)) && (await ctx.storageHas('story-media', nova.path)), 'old gone, new kept');
+      await del(g); assert(!(await ctx.storageHas('story-media', nova.path)), 'cancelling clears the new art');
+    });
+    await check('PATCH story-unico: dia que falhou guarda a arte dele quando a dos outros muda', async () => {
+      const g = (await create({ dias: 2 }, 66)).json.linhas[0].grupo_id; const [a, b] = await doGrupo(g); await ctx.set('story_unico_posts', { id: a.id, patch: { status: 'error', error_message: 'falhou' } });
+      const nova = await storyMedia(67, `unico/${U(2)}`); ok(await editar(g, { media: nova })); const l = await doGrupo(g);
+      eq([l[0].media_path, l[0].status, l[1].id, l[1].media_path], [a.media_path, 'error', b.id, nova.path]); assert(await ctx.storageHas('story-media', a.media_path), 'failed day keeps its file'); await del(g);
+    });
+    await check('PATCH story-unico: duplicado 409 (e permitirDuplicado), passado, período ruim, nada a editar', async () => {
+      const g1 = (await create({ dias: 1, data: futureDay(5), hora: '09:00' }, 68)).json.linhas[0].grupo_id, g2 = (await create({ dias: 1, data: futureDay(5), hora: '10:00' }, 69)).json.linhas[0].grupo_id;
+      let r = await editar(g2, { hora: '09:00' }); hasErro(r, 409); includes(r.json.erro, 'Já existe'); eq(Date.parse((await doGrupo(g2))[0].scheduled_at), Date.parse(`${futureDay(5)}T10:00:00-03:00`), 'nothing changed');
+      ok(await editar(g2, { hora: '09:00', permitirDuplicado: true }));
+      hasErro(await editar(g1, { de: futureDay(-1) }), 400); hasErro(await editar(g1, { de: futureDay(8), ate: futureDay(6) }), 400); hasErro(await editar(g1, { de: futureDay(1), ate: futureDay(61) }), 400);
+      hasErro(await editar(g1, { hora: '25:00' }), 400); hasErro(await editar(g1, { de: 'amanhã' }), 400); hasErro(await editar(g1, { media: { url: 'x' } }), 400); hasErro(await editar(g1, {}), 400);
+      hasErro(await editar(NOT_FOUND_UUID, { hora: '10:00' }), 404); hasErro(await editar('abc', { hora: '10:00' }), 400);
+      const [l] = await doGrupo(g1); await ctx.set('story_unico_posts', { id: l.id, patch: { scheduled_at: new Date(Date.now() + 20000).toISOString() } }); hasErro(await editar(g1, { hora: '23:00' }), 409);
+      await del(g1); await del(g2);
+    });
+    await check('DELETE story-unico ?dia=: tira só aquele dia', async () => {
+      const g = (await create({ dias: 3 }, 70)).json.linhas[0].grupo_id; ok(await ctx.del(`/api/story-unico/${g}?dia=${futureDay(4)}`));
+      const l = await doGrupo(g); eq(l.map((x) => x.dia), [futureDay(3), futureDay(5)]); assert(await ctx.storageHas('story-media', l[0].media_path), 'art kept for the other days');
+      hasErro(await ctx.del(`/api/story-unico/${g}?dia=ontem`), 400); await del(g);
+    });
   }
 
   // =====================================================================================================================
@@ -279,7 +323,8 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
     await check('POST /api/feed-posts: single image -> IMAGE, embeds media + accounts(name, ig_username)', async () => {
       const r = await ctx.post('/api/feed-posts', await mk()); ok(r); const p = r.json.post; created.push(p.id);
       eq([p.media_type, p.status, p.share_to_feed, p.source], ['IMAGE', 'pending', false, 'manual']); eq(p.colaboradores, []);
-      eq(p.feed_post_media.length, 1); eq(p.feed_post_media[0].position, 0); assert(p.feed_post_media[0].thumbnail_data_url, 'thumb saved');
+      eq(p.feed_post_media.length, 1); eq(p.feed_post_media[0].position, 0);
+      assert(!('thumbnail_data_url' in p.feed_post_media[0]), 'thumbnail is served by /api/miniatura, not in the list'); assert((await ctx.dump('feed_post_media')).find((m) => m.id === p.feed_post_media[0].id).thumbnail_data_url, 'thumb saved');
       eq(p.feed_post_accounts[0].accounts, { id: ACTIVE, name: 'Dona Baunilha Confeitaria', ig_username: 'donabaunilha' }); eq(p.feed_post_accounts[0].status, 'pending');
     });
     await check('POST feed-posts: video -> REELS (share_to_feed=true)', async () => {
@@ -330,6 +375,22 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
       hasErro(await ctx.patch('/api/feed-posts/b1000000-0000-4000-8000-000000000005', { caption: 'x', scheduledAt: when, accountIds: [ACTIVE] }), 400); // fixture: already published
       hasErro(await ctx.patch(`/api/feed-posts/${NOT_FOUND_UUID}`, { caption: 'x', scheduledAt: when, accountIds: [ACTIVE] }), 404);
     });
+    await check('PATCH feed-posts: conta em que o post já saiu fica intocada; as outras voltam ao zero', async () => {
+      const id = created[2]; const linhas = async () => (await ctx.dump('feed_post_accounts')).filter((a) => a.feed_post_id === id); // contas 1 e 2
+      const saiu = (await linhas()).find((a) => a.account_id === ACTIVE), falhou = (await linhas()).find((a) => a.account_id === U(2));
+      await ctx.set('feed_post_accounts', { id: saiu.id, patch: { status: 'success', ig_media_id: '999', published_at: new Date().toISOString(), tentativas: 1 } });
+      await ctx.set('feed_post_accounts', { id: falhou.id, patch: { tentativas: 2, error_message: 'falhou antes' } });
+      const when = new Date(Date.now() + 5 * 86400000).toISOString();
+      ok(await ctx.patch(`/api/feed-posts/${id}`, { caption: 'Só o texto', scheduledAt: when, accountIds: [U(2), U(3)] })); // sem a conta 1 de propósito
+      const depois = await linhas(); const de = (c) => depois.find((a) => a.account_id === c);
+      eq([de(ACTIVE).id, de(ACTIVE).status, de(ACTIVE).ig_media_id], [saiu.id, 'success', '999'], 'published account untouched');
+      eq([de(U(2)).id, de(U(2)).status, de(U(2)).tentativas, de(U(2)).error_message], [falhou.id, 'pending', 0, null], 'the other one starts over'); eq(de(U(3)).status, 'pending'); eq(depois.length, 3);
+    });
+    await check('PATCH feed-posts: começou a publicar -> recusa e não grava nada', async () => {
+      const id = created[2]; await ctx.set('feed_posts', { id, patch: { status: 'publishing' } });
+      hasErro(await ctx.patch(`/api/feed-posts/${id}`, { caption: 'Tarde demais', scheduledAt: new Date(Date.now() + 5 * 86400000).toISOString(), accountIds: [ACTIVE] }), 400);
+      eq((await ctx.dump('feed_posts')).find((p) => p.id === id).caption, 'Só o texto'); await ctx.set('feed_posts', { id, patch: { status: 'pending' } });
+    });
     await check('DELETE /api/feed-posts/[id]: removes post + media rows + files; also allowed for published posts', async () => {
       const id = created[1]; const media = (await ctx.dump('feed_post_media')).filter((m) => m.feed_post_id === id);
       ok(await ctx.del(`/api/feed-posts/${id}`)); assert(!(await ctx.dump('feed_posts')).some((p) => p.id === id), 'post gone');
@@ -342,6 +403,28 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
       const r = await page(`/contas/${U(3)}/publicacoes`); ok(r); assert(r.text.includes('Nova publicação') || r.text.includes('Novo post'), "expected 'Nova publicação' (old UI) or 'Novo post' (redesign)");
       const r2 = await page(`/contas/${ACTIVE}/publicacoes`); ok(r2); includes(r2.text, 'Bolo de cenoura'); assert(!r2.text.includes('Dica de saúde bucal'), 'other account post must not be listed');
     });
+  }
+
+  // =====================================================================================================================
+  if (group('miniatura')) {
+    const img = async (u, o) => { const r = await fetch(ctx.base + u, { headers: o === 'none' ? {} : { cookie: ctx.cookieHeader('admin') }, redirect: 'manual' }); return { status: r.status, tipo: r.headers.get('content-type'), cache: r.headers.get('cache-control') || '', bytes: Buffer.from(await r.arrayBuffer()) }; };
+    const fontes = [['semana', 'schedule_slots'], ['arte', 'story_ciclo_item'], ['engine', 'story_ciclo_posts'], ['unico', 'story_unico_posts'], ['feed', 'feed_post_media'], ['clima', 'story_weather_itens']];
+    await check('GET /api/miniatura/[tipo]/[id]: foto de verdade nos 6 tipos, guardada por 1 ano no aparelho', async () => {
+      for (const [tipo, tabela] of fontes) {
+        const l = (await ctx.dump(tabela)).find((x) => x.thumbnail_data_url); const r = await img(`/api/miniatura/${tipo}/${l.id}?v=1`);
+        eq([r.status, r.tipo], [200, 'image/jpeg'], tipo); assert(r.bytes[0] === 0xff && r.bytes[1] === 0xd8, `${tipo}: not a JPEG`); assert(/private/.test(r.cache) && /max-age=31536000/.test(r.cache), `${tipo}: ${r.cache}`);
+      }
+    });
+    await check('miniatura: arte sem miniatura ganha uma na primeira visita e fica guardada', async () => {
+      const l = (await ctx.dump('schedule_slots')).find((x) => !x.thumbnail_data_url && x.media_type === 'IMAGE'); assert(l, 'fixture without thumbnail');
+      const r = await img(`/api/miniatura/semana/${l.id}`); eq([r.status, r.tipo], [200, 'image/jpeg']); assert((await ctx.dump('schedule_slots')).find((x) => x.id === l.id).thumbnail_data_url.startsWith('data:image/jpeg'), 'saved');
+    });
+    await check('miniatura: sem imagem mostra um desenho neutro (nunca quebra) e não guarda por muito tempo; sem login não abre', async () => {
+      const l = (await ctx.dump('story_ciclo_item'))[0]; await ctx.set('story_ciclo_item', { id: l.id, patch: { thumbnail_data_url: 'data:text/html;base64,PGI+', media_path: 'nao/existe.png' } });
+      for (const u of [`/api/miniatura/arte/${l.id}`, `/api/miniatura/arte/${NOT_FOUND_UUID}`, '/api/miniatura/nada/x', '/api/miniatura/constructor/x']) { const r = await img(u); eq([r.status, r.tipo], [200, 'image/svg+xml'], u); assert(!/31536000/.test(r.cache), `${u}: ${r.cache}`); }
+      eq((await img(`/api/miniatura/arte/${l.id}`, 'none')).status, 401);
+    });
+    await check('recurso de imagens do Next desligado (/_next/image não responde)', async () => { const r = await img('/_next/image?url=%2Floading-icon.png&w=64&q=75'); assert([400, 404].includes(r.status), `status ${r.status}`); });
   }
 
   // =====================================================================================================================

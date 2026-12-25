@@ -34,13 +34,13 @@ export default function EnviarRelatorioPorEmail({
   }
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
       {resultado && (
-        <span className={`text-xs ${resultado.ok ? "text-green-600" : "text-red-600"}`}>{resultado.texto}</span>
+        <span className={`w-full text-sm sm:w-auto ${resultado.ok ? "text-green-700" : "text-red-700"}`}>{resultado.texto}</span>
       )}
       <a
         href={`/api/accounts/${accountId}/relatorio/pdf?mes=${mes}&feed=${incluirFeed ? 1 : 0}`}
-        className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+        className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 sm:flex-none"
       >
         Baixar PDF
       </a>
@@ -48,7 +48,7 @@ export default function EnviarRelatorioPorEmail({
         type="button"
         onClick={enviar}
         disabled={enviando}
-        className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-600 hover:border-brand-400 hover:text-brand-600 disabled:opacity-60"
+        className="min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-4 text-sm font-medium text-slate-600 hover:border-brand-400 hover:text-brand-600 disabled:opacity-60 sm:flex-none"
       >
         {enviando ? "Enviando…" : "Enviar por e-mail"}
       </button>

@@ -8,13 +8,15 @@ import { valeNoDia } from "@/lib/periodo";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-export type Proximo = { item: ItemDoDia; emMinutos: number } | null;
+export type Proximo = { item: ItemDoDia; emMinutos: number; juntos: number } | null;
 
 // Próximo item agendado de hoje que ainda não passou da hora.
 export function proximoASair(itens: ItemDoDia[], agoraMin: number): Proximo {
   const futuros = itens.filter((i) => i.status === "agendado" && i.minutos >= agoraMin).sort((a, b) => a.minutos - b.minutos);
   if (futuros.length === 0) return null;
-  return { item: futuros[0], emMinutos: futuros[0].minutos - agoraMin };
+  // `juntos`: quantos outros saem no mesmo horário.
+  const juntos = futuros.filter((i) => i.minutos === futuros[0].minutos).length - 1;
+  return { item: futuros[0], emMinutos: futuros[0].minutos - agoraMin, juntos };
 }
 
 export function textoContagem(min: number): string {

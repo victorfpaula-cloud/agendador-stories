@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FeedMediaType, MediaType } from "@/types/database";
 import { ajustarArquivoFeed } from "@/lib/feedProporcao";
+import { COLUNAS_DO_POST } from "@/lib/feed";
 
 export const maxDuration = 60;
 
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest) {
 
     const { data: postCompleto, error: erroFetch } = await admin
       .from("feed_posts")
-      .select("*, feed_post_media(*), feed_post_accounts(*, accounts(id, name, ig_username))")
+      .select(COLUNAS_DO_POST)
       .eq("id", post.id)
       .single();
 

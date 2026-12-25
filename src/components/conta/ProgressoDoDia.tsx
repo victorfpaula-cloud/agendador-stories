@@ -19,16 +19,18 @@ export default function ProgressoDoDia({
   engine: ResumoStoryEngine | undefined;
   diaHoje: number;
   pausada: boolean;
-  // true quando fica sobre fundo escuro (cabeçalho da conta).
+  // true quando fica sobre fundo escuro (cabeçalho da conta): versão enxuta, sem
+  // caixa e, no celular, sem a legenda.
   escuro?: boolean;
 }) {
-  const caixa = escuro ? "bg-white/10 text-white/70" : "bg-slate-50 text-slate-400";
+  const espaco = escuro ? "mt-1.5 px-2" : "mt-3 rounded-xl bg-slate-50 px-3";
+  const caixa = `${espaco} text-xs ${escuro ? "text-white/70" : "py-2 text-slate-400"}`;
   // Conta pausada não publica nada: mostrar "0 de 7 postados" enganava.
   if (pausada) {
-    return <div className={`mt-3 rounded-xl px-3 py-2 text-xs ${caixa}`}>{nomeDia(diaHoje)} · conta pausada, nada é publicado</div>;
+    return <div className={caixa}>{nomeDia(diaHoje)} · conta pausada, nada é publicado</div>;
   }
   if (resumo.fechado) {
-    return <div className={`mt-3 rounded-xl px-3 py-2 text-xs ${caixa}`}>{nomeDia(diaHoje)} · dia fechado, nada é publicado hoje</div>;
+    return <div className={caixa}>{nomeDia(diaHoje)} · dia fechado, nada é publicado hoje</div>;
   }
 
   const agendados = resumo.total;
@@ -39,7 +41,7 @@ export default function ProgressoDoDia({
   const erros = resumo.erros;
 
   if (total === 0) {
-    return <div className={`mt-3 rounded-xl px-3 py-2 text-xs ${caixa}`}>{nomeDia(diaHoje)} · nenhum horário agendado hoje</div>;
+    return <div className={caixa}>{nomeDia(diaHoje)} · nenhum horário agendado hoje</div>;
   }
 
   const pct = (n: number, de: number) => (de > 0 ? Math.min(100, (n / de) * 100) : 0);
@@ -52,7 +54,7 @@ export default function ProgressoDoDia({
   // roxo = Story Engine), cada uma do tamanho da sua parte do dia e enchendo
   // conforme os Stories dela saem. Só um tipo = barra inteira da cor dele.
   return (
-    <div className={`mt-3 rounded-xl px-3 py-2.5 text-xs ${escuro ? "bg-white/10" : "bg-slate-50"}`}>
+    <div className={`${espaco} text-xs ${escuro ? "" : "py-2.5"}`}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className={`font-semibold ${escuro ? "text-white" : "text-slate-600"}`}>{nomeDia(diaHoje)}</span>
         <span className={escuro ? "text-white/70" : "text-slate-500"}>
@@ -60,7 +62,7 @@ export default function ProgressoDoDia({
           {erros > 0 && <span className={escuro ? "text-red-300" : "text-red-500"}> · {erros} com erro</span>}
         </span>
       </div>
-      <div className="flex h-2 w-full gap-0.5">
+      <div className={`flex w-full gap-0.5 ${escuro ? "h-1.5" : "h-2"}`}>
         {agendados > 0 && (
           <div className={`flex overflow-hidden rounded-full ${trilhoVerde}`} style={{ width: `${(agendados / total) * 100}%` }}>
             <div className="h-full bg-green-500 transition-all" style={{ width: `${pct(postadosAgendados, agendados)}%` }} />
@@ -73,7 +75,7 @@ export default function ProgressoDoDia({
           </div>
         )}
       </div>
-      <div className={`mt-1.5 flex gap-3 text-[11px] ${escuro ? "text-white/60" : "text-slate-400"}`}>
+      <div className={`mt-1.5 gap-3 text-[11px] ${escuro ? "hidden text-white/60 sm:flex" : "flex text-slate-400"}`}>
         {agendados > 0 && (
           <span className="flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-green-500" />

@@ -1,8 +1,9 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import AppShell, { type ContaDoMenu } from "@/components/shell/AppShell";
+import AppShell from "@/components/shell/AppShell";
+import type { ContaDoMenu } from "@/components/shell/ContextoContas";
 
 // Casca de todas as telas logadas (menu + barra inferior). O login fica fora.
-// Só lê o necessário pro botão "+" (id, nome, @, ativa, foto) — nunca o token.
+// Só lê o necessário pro botão "+" e pra troca de conta (id, nome, @, ativa, foto) — nunca o token.
 export const dynamic = "force-dynamic";
 
 export default async function LayoutDoApp({ children }: { children: React.ReactNode }) {

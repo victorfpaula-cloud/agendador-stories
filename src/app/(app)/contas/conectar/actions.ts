@@ -4,31 +4,26 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { atualizarAvatarDaConta } from "@/lib/avatarConta";
-import type { PendingConnectionPage } from "@/types/database";
+import { lerConexaoPendente } from "@/lib/conexaoPendente";
 
 export async function conectarPagina(formData: FormData) {
   const pendingId = String(formData.get("pendingId") ?? "");
   const pageId = String(formData.get("pageId") ?? "");
 
   const admin = createAdminClient();
-  const { data: pending } = await admin
-    .from("pending_connections")
-    .select("payload")
-    .eq("id", pendingId)
-    .maybeSingle();
+  const paginas = await lerConexaoPendente(admin, pendingId);
 
-  if (!pending) {
+  if (!paginas) {
     redirect(`/contas?erro=${encodeURIComponent("Sessão de conexão expirada, tente novamente.")}`);
   }
 
-  const paginas = pending!.payload as PendingConnectionPage[];
-  const pagina = paginas.find((p) => p.page_id === pageId);
+  const pagina = paginas!.find((p) => p.page_id === pageId);
 
   if (!pagina) {
     redirect(`/contas?erro=${encodeURIComponent("Página não encontrada, tente novamente.")}`);
   }
 
-  const { data: contaSalva } = await admin.from("accounts").upsert(
+  const { data: contaSalva, error } = await admin.from("accounts").upsert(
     {
       name: pagina!.name,
       page_id: pagina!.page_id,
@@ -40,6 +35,8 @@ export async function conectarPagina(formData: FormData) {
     },
     { onConflict: "page_id" }
   ).select("id, ig_user_id, page_access_token").maybeSingle();
+
+  if (error) redirect(`/contas?erro=${encodeURIComponent(`Não consegui salvar a conta: ${error.message}`)}`);
 
   // Foto de perfil guardada agora, uma vez só (nunca bloqueia o cadastro).
   if (contaSalva) await atualizarAvatarDaConta(admin, contaSalva);

@@ -3,7 +3,8 @@
 #   e2e/start.sh                          -> baseline: git worktree of the repo's current HEAD (BASELINE_REF to change) in e2e/baseline-app, app on :3101
 #   e2e/start.sh <checkout_dir> <port> [label]   -> any checkout (e.g. /home/user/agendador-stories) on another port
 # Env: SUPA_PORT (54321)  REPO_DIR (/home/user/agendador-stories, source of node_modules + worktree)  SKIP_BUILD=1 (reuse .next)
-#      REBUILD=1 (force rebuild of the baseline)  NEXT_PUBLIC_*_ATIVO flags are passed through if set (stand-by features off by default)
+#      REBUILD=1 (force rebuild of the baseline)  BUILD_ONLY=1 (build and exit)  NEXT_PUBLIC_*_ATIVO flags are passed through if set (stand-by features off by default)
+#      E2E_EMAIL=1 (e-mail com chave falsa)  E2E_TOKEN=1 (token da Meta falso: conectar/reconectar conta respondem com dados simulados)
 set -euo pipefail
 E2E="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="${REPO_DIR:-$(cd "$E2E/../.." && pwd)}"
@@ -36,15 +37,17 @@ if [ ! -e "$DIR/node_modules" ]; then
 fi
 
 # ---------------------------------------------------------------- fake backend (fresh fixtures every start)
+if [ "${BUILD_ONLY:-0}" != 1 ]; then
 if curl -fs "http://localhost:$SUPA_PORT/__admin/health" >/dev/null 2>&1; then
   echo ">> fake backend already running on :$SUPA_PORT -> resetting fixtures"
   curl -fs -X POST "http://localhost:$SUPA_PORT/__admin/reset" >/dev/null
 else
   echo ">> starting fake backend on :$SUPA_PORT"
-  FAKE_BASE="http://localhost:$SUPA_PORT" REPO_DIR="$REPO_DIR" setsid nohup node "$E2E/fake-supabase/server.js" "$SUPA_PORT" > "$E2E/logs/backend.log" 2>&1 &
-  echo $! > "$E2E/.run/backend.pid"
+  FAKE_BASE="http://localhost:$SUPA_PORT" REPO_DIR="$REPO_DIR" setsid nohup node "$E2E/fake-supabase/server.js" "$SUPA_PORT" > "$E2E/logs/backend-$SUPA_PORT.log" 2>&1 &
+  echo $! > "$E2E/.run/backend-$SUPA_PORT.pid"
   for i in $(seq 1 60); do curl -fs "http://localhost:$SUPA_PORT/__admin/health" >/dev/null 2>&1 && break; sleep 0.5; done
-  curl -fs "http://localhost:$SUPA_PORT/__admin/health" >/dev/null || { echo "backend failed to start"; cat "$E2E/logs/backend.log"; exit 1; }
+  curl -fs "http://localhost:$SUPA_PORT/__admin/health" >/dev/null || { echo "backend failed to start"; cat "$E2E/logs/backend-$SUPA_PORT.log"; exit 1; }
+fi
 fi
 
 # ---------------------------------------------------------------- env for build + start
@@ -57,6 +60,7 @@ export NEXT_TELEMETRY_DISABLED=1
 unset RESEND_API_KEY ALERT_EMAIL GOOGLE_DRIVE_CLIENT_EMAIL GOOGLE_DRIVE_PRIVATE_KEY INSTAGRAM_ACCESS_TOKEN FACEBOOK_APP_ID FACEBOOK_APP_SECRET || true
 # E2E_EMAIL=1: liga o envio com chave falsa; o guard bloqueia e registra a tentativa (dá pra contar os avisos)
 if [ "${E2E_EMAIL:-0}" = 1 ]; then export RESEND_API_KEY=falsa ALERT_EMAIL=teste@example.com; fi
+if [ "${E2E_TOKEN:-0}" = 1 ]; then export INSTAGRAM_ACCESS_TOKEN=token-falso; fi
 
 # stop a previous instance on this port
 if [ -f "$E2E/.run/app-$PORT.pid" ]; then { p=$(cat "$E2E/.run/app-$PORT.pid"); kill -- -"$p" 2>/dev/null || kill "$p" 2>/dev/null || true; }; rm -f "$E2E/.run/app-$PORT.pid"; sleep 1; fi
@@ -70,6 +74,8 @@ else
   echo ">> next build in $DIR (log: e2e/logs/build-$LABEL.log)"
   if ! node_modules/.bin/next build > "$E2E/logs/build-$LABEL.log" 2>&1; then tail -40 "$E2E/logs/build-$LABEL.log"; echo "BUILD FAILED"; exit 1; fi
 fi
+
+if [ "${BUILD_ONLY:-0}" = 1 ]; then echo ">> build pronto em $DIR/.next"; exit 0; fi
 
 # ---------------------------------------------------------------- start app (outbound guard preloaded)
 : > "$E2E/logs/guard-$PORT.jsonl"

@@ -7,6 +7,8 @@ import { cx } from "./cx";
 export type ItemDeAba = {
   href: string;
   rotulo: string;
+  // Versão curta para o celular (os chips precisam caber todos na tela).
+  curto?: string;
   // Caminhos que também deixam a aba marcada (além do próprio href).
   tambem?: string[];
   // true = só marca quando o endereço é exatamente o href (ex.: o "Resumo").
@@ -25,7 +27,7 @@ export default function Abas({ itens, variante = "segmentado" }: { itens: ItemDe
 
   if (variante === "chips") {
     return (
-      <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Sub-áreas">
+      <nav className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:gap-2 [&::-webkit-scrollbar]:hidden" aria-label="Sub-áreas">
         {itens.map((item) => {
           const ativa = estaAtiva(pathname, item);
           return (
@@ -33,12 +35,20 @@ export default function Abas({ itens, variante = "segmentado" }: { itens: ItemDe
               key={item.href}
               href={item.href}
               aria-current={ativa ? "page" : undefined}
+              aria-label={item.rotulo}
               className={cx(
-                "shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-sm font-semibold transition",
+                "flex min-h-[44px] flex-auto items-center justify-center whitespace-nowrap rounded-full border px-2.5 text-[13px] font-semibold transition sm:flex-none sm:px-4 sm:text-sm",
                 ativa ? "border-ink bg-ink text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
               )}
             >
-              {item.rotulo}
+              {item.curto ? (
+                <>
+                  <span className="sm:hidden">{item.curto}</span>
+                  <span className="hidden sm:inline">{item.rotulo}</span>
+                </>
+              ) : (
+                item.rotulo
+              )}
             </Link>
           );
         })}
@@ -56,7 +66,7 @@ export default function Abas({ itens, variante = "segmentado" }: { itens: ItemDe
             href={item.href}
             aria-current={ativa ? "page" : undefined}
             className={cx(
-              "flex-1 rounded-xl px-2 py-2 text-center text-sm font-semibold transition",
+              "flex min-h-[44px] flex-1 items-center justify-center rounded-xl px-2 text-sm font-semibold transition",
               ativa ? "bg-white text-ink shadow-sm" : "text-slate-500 hover:text-slate-700"
             )}
           >

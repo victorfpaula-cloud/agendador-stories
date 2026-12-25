@@ -43,9 +43,9 @@ module.exports = {
     { key: 'contas', once: true, route: () => '/contas', expect: (a, all) => ['Contas', 'Adicionar conta', 'Ativa', 'Pausada', ...all.map((x) => x.name)] },
     { key: 'conta-resumo', route: (a) => `/contas/${a.id}`, expect: (a) => [a.name, 'Resumo', 'Stories', 'Feed', 'Ajustes', 'Novo post', 'Novo Story', 'Hoje nesta conta'] },
     { key: 'ajustes', route: (a) => `/contas/${a.id}/ajustes`, expect: (a) => [a.name, 'Publicar também no Facebook', 'Stories também no Facebook', 'Feed e Reels também no Facebook', 'Dias fechados', 'Marcar dia fechado', 'Relatório de publicações', 'Gerar relatório', 'Reconectar Instagram', 'Fazer login no Instagram de novo', a.active ? 'Pausar conta' : 'Retomar conta', 'Excluir conta'] },
-    { key: 'stories-engine', route: (a) => `/contas/${a.id}/stories/engine`, expect: (a) => [a.name, 'Story Engine', 'Semana fixa', 'Datas especiais', 'Clima', 'Nova categoria'] },
-    { key: 'stories-semana', route: (a) => `/contas/${a.id}/stories/semana`, expect: (a) => [a.name, 'Segunda-feira', 'Domingo', '+ Adicionar horário', 'Atualizar'] },
-    { key: 'stories-datas', route: (a) => `/contas/${a.id}/stories/datas`, expect: (a) => [a.name, 'Agendamento Único', 'Dias seguidos', 'Por período'] },
+    { key: 'stories-engine', route: (a) => `/contas/${a.id}/stories/engine`, expect: (a) => [a.name, 'Story Engine', 'Semana fixa', /Datas( especiais)?/, 'Clima', 'Nova categoria'] },
+    { key: 'stories-semana', route: (a) => `/contas/${a.id}/stories/semana`, expect: (a) => [a.name, 'Segunda-feira', 'Domingo', 'Adicionar', 'Atualizar'] },
+    { key: 'stories-datas', route: (a) => `/contas/${a.id}/stories/datas`, expect: (a) => [a.name, /Novo agendamento|Fechar formulário/, 'Agendados'] },
     { key: 'stories-clima', route: (a) => `/contas/${a.id}/stories/clima`, expect: (a) => [a.name, 'Story Weather'] },
     { key: 'feed', route: (a) => `/contas/${a.id}/feed`, expect: (a) => [a.name, 'Novo post', 'Drive automático'] },
     { key: 'feed-drive', route: (a) => `/contas/${a.id}/feed/drive`, expect: (a) => [a.name, 'Pasta-mãe do Drive', 'Horário de publicação', 'Salvar configuração', 'Última verificação do Drive'] },
@@ -53,22 +53,54 @@ module.exports = {
     { key: 'conectar-invalido', once: true, route: () => '/contas/conectar?pid=00000000-0000-4000-8000-000000000000', expect: () => ['expirou'] },
   ],
   smokeDataTexts: {
-    'hoje': ['Dona Baunilha Confeitaria', 'Story Engine', 'Semana fixa', 'Publicado', 'Falhou'],
+    'hoje': ['Dona Baunilha Confeitaria', 'Story Engine', 'Semana fixa', 'Publicado', 'Falhou', 'Mensagem original'],
     'conta-resumo': ['Promoções da semana', 'Bastidores da cozinha', 'Falhou', 'Publicado'],
     'ajustes': ['Feriado local'],
-    'stories-engine': ['Promoções da semana', 'Bastidores da cozinha', 'Especial de Natal (pausada)', 'Pausada'],
+    'stories-engine': ['Promoções da semana', 'Bastidores da cozinha', 'Especial de Natal (pausada)', 'Pausada: não publica nada agora', 'nunca usadas'],
     'stories-semana': ['Promoções da semana', 'Bastidores da cozinha'],
-    'stories-datas': ['Agendamentos únicos', '08:00 · 1 dia', '10:00 · 3 dias'],
+    'stories-datas': ['08:00 · 1 dia', '10:00 · 3 dias', '0 de 3 postados', 'Editar'],
     'stories-clima': ['Desligado · São Paulo — SP'],
     'feed': ['Agendadas', 'Precisam de atenção', 'Publicadas', 'Bolo de cenoura', 'Carrossel · 3 itens', 'Reels', 'Collab com @parceiro.padaria', 'Post que deu erro no Instagram', 'Panetone trufado'],
     'feed-drive': ['Nenhuma pasta encontrada pra esse dia'],
   },
   // the paused account has no data in the fixtures: its pages show empty states instead
-  smokeInactiveTexts: { 'feed': ['Nenhuma publicação ainda'] },
+  smokeInactiveTexts: {
+    'feed': ['Nenhuma publicação ainda'],
+    'conta-resumo': ['Pausada'],
+    'stories-engine': ['Nenhuma categoria ainda'],
+    'stories-semana': ['sem horários'],
+    'stories-datas': ['Nada agendado em Datas especiais', 'Dias seguidos', 'Por período'],
+  },
   texts: { ...base.texts, pausadaBadge: 'Pausada' },
 
   loc: {
     ...base.loc,
+    // ---- topo da conta: tocar no nome troca de conta
+    trocarConta: (p) => p.getByRole('button', { name: /Trocar de conta$/ }),
+    trocarContaFolha: (p) => p.getByRole('dialog', { name: 'Trocar de conta' }),
+
+    // ---- Story Engine: cada categoria é uma linha que abre quando você toca
+    categoriaCard: (p, nome) => p.locator(`section[data-categoria="${nome}"]`),
+    categoriaAbrir: (card) => card.locator('button[aria-expanded]').first(),
+    categoriaPausadaTexto: (card) => card.getByText('Pausada: não publica nada agora'),
+    categoriaApagar: (card) => card.getByRole('button', { name: 'Apagar categoria', exact: true }),
+    galeriaTexto: '+ Adicionar fotos e vídeos',
+
+    // ---- Semana fixa: só os horários usados + botão Adicionar em cada dia
+    addHorarioBtn: (section) => section.getByRole('button', { name: /^Adicionar horário: / }),
+    novaLinhas: (section) => section.locator('[data-linha-nova]'),
+    slotLinhas: (section) => section.locator('[id^="slot-"]'),
+    slotLinha: (p, id) => p.locator(`#slot-${id}`),
+
+    // ---- Datas especiais
+    unicoSection: (p) => p.locator('section').filter({ has: p.getByRole('button', { name: 'Agendar', exact: true }) }),
+    unicoNovo: (p) => p.getByRole('button', { name: 'Novo agendamento' }),
+    unicoCartao: (p, grupoId) => p.locator(`#grupo-${grupoId}`),
+    unicoEditar: (cartao) => cartao.getByRole('button', { name: 'Editar', exact: true }),
+    unicoFolha: (p) => p.getByRole('dialog', { name: 'Editar agendamento' }),
+    unicoSalvar: (folha) => folha.getByRole('button', { name: 'Salvar alterações' }),
+    unicoCancelar: (folha) => folha.getByRole('button', { name: 'Cancelar agendamento' }),
+
     criarCategoria: (p) => p.getByPlaceholder('Ex: Almoço').locator('xpath=ancestor::div[1]').getByRole('button', { name: 'Criar', exact: true }),
     // ---- navigation (sidebar on desktop / bottom bar on mobile: both are <nav aria-label="Principal">)
     navLink: (p, label) => p.locator('nav[aria-label="Principal"]:visible').getByRole('link', { name: label }),

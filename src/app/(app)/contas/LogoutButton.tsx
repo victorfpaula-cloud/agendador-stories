@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export default function LogoutButton() {
   const router = useRouter();
 
   async function sair() {
+    const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
     const supabase = createSupabaseBrowserClient();
     await supabase.auth.signOut();
     router.push("/login");
@@ -14,7 +14,7 @@ export default function LogoutButton() {
   }
 
   return (
-    <button onClick={sair} className="text-sm text-slate-500 hover:text-slate-800 hover:underline">
+    <button onClick={sair} className="min-h-[44px] w-full px-4 text-left text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline">
       Sair
     </button>
   );

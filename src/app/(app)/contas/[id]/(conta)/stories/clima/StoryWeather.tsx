@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Miniatura from "@/components/ui/Miniatura";
+import Switch from "@/components/ui/Switch";
+import { chamarApi, corpoJson } from "@/lib/chamarApi";
 import { prepararImagem } from "@/lib/imagemCliente";
+import { urlMiniatura } from "@/lib/miniatura";
 import { enviarMidiaDireto } from "@/lib/uploadDireto";
 import { gerarThumbnail } from "@/lib/thumbnail";
 import { confirmarProporcaoStory } from "@/lib/proporcao";
@@ -20,7 +24,7 @@ type Config = {
   ultima_checagem: string | null;
   ultima_leitura: { erro?: string } | null;
 };
-type Item = { id: string; tipo: "chuva" | "calor" | "frio"; media_url: string; media_type: string; thumbnail_data_url: string | null; usado_em: string | null };
+type Item = { id: string; tipo: "chuva" | "calor" | "frio"; media_url: string; media_type: string; usado_em: string | null };
 type Post = { id: string; tipo: string; dia: string; status: string; error_message: string | null; created_at: string };
 type Teste = {
   cidade: string;
@@ -42,22 +46,6 @@ const PADRAO: Config = {
   janela_inicio: "09:00", janela_fim: "22:00", max_chuva_por_dia: 1, ultima_checagem: null, ultima_leitura: null,
 };
 
-async function api(url: string, init?: RequestInit) {
-  const res = await fetch(url, init);
-  const json = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(json?.erro || "Erro inesperado. Tente de novo.");
-  return json;
-}
-const put = (url: string, body: unknown) => api(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-
-function Chave({ ligado, onClick, desabilitado }: { ligado: boolean; onClick: () => void; desabilitado?: boolean }) {
-  return (
-    <button type="button" onClick={onClick} disabled={desabilitado} className={`relative h-5 w-9 shrink-0 rounded-full transition disabled:opacity-60 ${ligado ? "bg-sky-600" : "bg-slate-300"}`}>
-      <span className="absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all" style={{ left: ligado ? "18px" : "2px" }} />
-    </button>
-  );
-}
-
 export default function StoryWeather({ accountId }: { accountId: string }) {
   const base = `/api/accounts/${accountId}/story-weather`;
   const [aberto, setAberto] = useState(false);
@@ -75,7 +63,7 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
   const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
-    api(base)
+    chamarApi(base)
       .then((j) => {
         if (j.config) setConfig(j.config);
         setItens(j.itens);
@@ -89,7 +77,7 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
     setOcupado(true);
     setErro(null);
     try {
-      const j = await put(base, parcial);
+      const j = await chamarApi(base, corpoJson("PUT", parcial));
       setConfig(j.config);
       return true;
     } catch (e) {
@@ -103,7 +91,7 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
   async function buscarCidade() {
     setErro(null);
     try {
-      const j = await api(`/api/geocode?q=${encodeURIComponent(busca)}`);
+      const j = await chamarApi(`/api/geocode?q=${encodeURIComponent(busca)}`);
       setAchados(j.resultados);
       if (j.resultados.length === 0) setErro("Não achei essa cidade. Confira o nome.");
     } catch (e) {
@@ -116,7 +104,7 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
     setTeste(null);
     setOcupado(true);
     try {
-      setTeste(await api(`${base}/teste`));
+      setTeste(await chamarApi(`${base}/teste`));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao testar.");
     } finally {
@@ -134,9 +122,9 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
     setAviso(null);
     setDisparando(true);
     try {
-      await api(`${base}/disparar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tipo }) });
+      await chamarApi(`${base}/disparar`, corpoJson("POST", { tipo }));
       setAviso("Story publicado!");
-      const j = await api(base);
+      const j = await chamarApi(base);
       setItens(j.itens);
       setPosts(j.posts);
     } catch (e) {
@@ -163,7 +151,7 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
         const r = await enviarMidiaDireto(arq, { bucket: "story-media", pasta: `weather/${accountId}/${tipo}` });
         enviados.push({ ...r, thumbnailDataUrl });
       }
-      const j = await api(`${base}/itens`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tipo, itens: enviados }) });
+      const j = await chamarApi(`${base}/itens`, corpoJson("POST", { tipo, itens: enviados }));
       setItens((atual) => [...atual, ...j.itens]);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao enviar.");
@@ -176,7 +164,7 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
   async function apagar(id: string) {
     if (!window.confirm("Apagar essa arte do Story Weather?")) return;
     try {
-      await api(`/api/story-weather-itens/${id}`, { method: "DELETE" });
+      await chamarApi(`/api/story-weather-itens/${id}`, { method: "DELETE" });
       setItens((atual) => atual.filter((i) => i.id !== id));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Erro ao apagar.");
@@ -187,25 +175,22 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
     const lista = itens.filter((i) => i.tipo === tipo);
     return (
       <div className="mt-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-600">{titulo} · {lista.length} arte(s)</span>
-          <div className="flex items-center gap-2">
-          <button type="button" onClick={() => disparar(tipo)} disabled={disparando || ocupado || lista.length === 0} className="rounded-md bg-sky-600 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60">
-            {disparando ? "Publicando…" : "Disparar agora"}
-          </button>
-          <label className={`cursor-pointer rounded-md border border-sky-200 bg-white px-2 py-1 text-xs font-medium text-sky-700 hover:bg-sky-50 ${ocupado ? "pointer-events-none opacity-60" : ""}`}>
+        <span className="text-xs font-medium text-slate-600">{titulo} · {lista.length} arte(s)</span>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:flex">
+          <label className={`flex min-h-[44px] cursor-pointer items-center justify-center rounded-xl border border-sky-200 bg-white px-4 text-sm font-medium text-sky-700 hover:bg-sky-50 ${ocupado ? "pointer-events-none opacity-60" : ""}`}>
             + subir arte
             <input type="file" accept="image/*,video/*" multiple className="hidden" onChange={(e) => { enviar(tipo, e.target.files); e.target.value = ""; }} />
           </label>
-          </div>
+          <button type="button" onClick={() => disparar(tipo)} disabled={disparando || ocupado || lista.length === 0} className="min-h-[44px] rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-60">
+            {disparando ? "Publicando…" : "Disparar agora"}
+          </button>
         </div>
         {lista.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap gap-3">
             {lista.map((i) => (
-              <div key={i.id} className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={i.thumbnail_data_url || i.media_url} alt="" className="h-20 w-12 rounded-md object-cover ring-1 ring-slate-200" />
-                <button type="button" onClick={() => apagar(i.id)} className="absolute -right-1 -top-1 h-5 w-5 rounded-full bg-white text-xs text-slate-500 shadow ring-1 ring-slate-200 hover:text-red-500" title="Apagar">×</button>
+              <div key={i.id} className="w-14">
+                <Miniatura url={urlMiniatura("clima", i.id, i.media_url)} video={i.media_type === "VIDEO"} className="h-24 w-14" />
+                <button type="button" onClick={() => apagar(i.id)} className="min-h-[40px] w-full text-xs text-slate-500 hover:text-red-600">Apagar</button>
               </div>
             ))}
           </div>
@@ -219,20 +204,21 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
   return (
     <section className="mb-6 rounded-xl2 bg-sky-50 p-4 ring-1 ring-sky-200">
       <div className="flex items-center gap-3">
-        <button type="button" onClick={() => setAberto((a) => !a)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <button type="button" onClick={() => setAberto((a) => !a)} aria-expanded={aberto} className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-left">
           <span className="text-lg">⛅</span>
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-sky-900">Story Weather</span>
-            <span className="block truncate text-xs text-sky-700">
+            <span className="block text-xs text-sky-700">
               {config.ativo ? `Ligado · ${config.cidade}` : config.cidade ? `Desligado · ${config.cidade}` : "Posta Story automático quando chove ou faz muito calor"}
             </span>
           </span>
           <span className="ml-auto text-xs text-sky-600">{aberto ? "▲" : "▼"}</span>
         </button>
-        <Chave
+        <Switch
+          rotulo="Story Weather ligado"
           ligado={config.ativo}
           desabilitado={ocupado || !carregado || (!config.ativo && !podeLigar)}
-          onClick={() => salvar({ ativo: !config.ativo })}
+          onChange={() => salvar({ ativo: !config.ativo })}
         />
       </div>
 
@@ -246,14 +232,14 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
           <div>
             <span className="mb-1 block text-xs font-medium text-slate-600">Cidade {config.cidade ? `· atual: ${config.cidade}` : ""}</span>
             <div className="flex gap-2">
-              <input value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buscarCidade()} placeholder="Ex.: Bebedouro" className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm" />
-              <button type="button" onClick={buscarCidade} disabled={busca.trim().length < 3} className="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-60">Buscar</button>
+              <input value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buscarCidade()} placeholder="Ex.: Bebedouro" className="h-11 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-sm" />
+              <button type="button" onClick={buscarCidade} disabled={busca.trim().length < 3} className="min-h-[44px] rounded-xl bg-sky-600 px-4 text-sm font-medium text-white disabled:opacity-60">Buscar</button>
             </div>
             {achados.length > 0 && (
               <ul className="mt-2 divide-y divide-slate-100 rounded-md bg-white ring-1 ring-slate-200">
                 {achados.map((c) => (
                   <li key={`${c.latitude},${c.longitude}`}>
-                    <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-sky-50" onClick={async () => { if (await salvar({ cidade: c.nome, latitude: c.latitude, longitude: c.longitude })) { setAchados([]); setBusca(""); setTeste(null); } }}>
+                    <button type="button" className="min-h-[44px] w-full px-3 text-left text-sm hover:bg-sky-50" onClick={async () => { if (await salvar({ cidade: c.nome, latitude: c.latitude, longitude: c.longitude })) { setAchados([]); setBusca(""); setTeste(null); } }}>
                       {c.nome}
                     </button>
                   </li>
@@ -264,13 +250,13 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
 
           <div className="space-y-3 rounded-lg bg-white p-3 ring-1 ring-slate-200">
             <div className="flex items-start gap-3">
-              <Chave ligado={config.chuva_ativa} onClick={() => salvar({ chuva_ativa: !config.chuva_ativa })} desabilitado={ocupado} />
+              <Switch rotulo="Chuva" ligado={config.chuva_ativa} onChange={() => salvar({ chuva_ativa: !config.chuva_ativa })} desabilitado={ocupado} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-slate-900">🌧️ Chuva</p>
                 <p className="text-xs text-slate-500">Só posta em dia chuvoso: a chuva precisa já estar acontecendo há pelo menos 1h30 e continuar pelas próximas horas. Chuvisco e chuva rápida não contam. Só sai se a conta já tiver publicado algo no dia.</p>
                 <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">
                   No máximo
-                  <select value={config.max_chuva_por_dia} disabled={ocupado} onChange={(e) => salvar({ max_chuva_por_dia: Number(e.target.value) })} className="rounded border border-slate-300 px-1 py-0.5">
+                  <select value={config.max_chuva_por_dia} disabled={ocupado} onChange={(e) => salvar({ max_chuva_por_dia: Number(e.target.value) })} className="h-11 rounded-xl border border-slate-300 bg-white px-2 text-sm">
                     {[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>
                   por dia (com 3h de intervalo)
@@ -280,12 +266,12 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
             {galeria("chuva", "Artes de chuva")}
 
             <div className="flex items-start gap-3 border-t border-slate-100 pt-3">
-              <Chave ligado={config.calor_ativo} onClick={() => salvar({ calor_ativo: !config.calor_ativo })} desabilitado={ocupado} />
+              <Switch rotulo="Calor" ligado={config.calor_ativo} onChange={() => salvar({ calor_ativo: !config.calor_ativo })} desabilitado={ocupado} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-slate-900">☀️ Calor</p>
                 <p className="text-xs text-slate-500">Posta uma vez no dia (só se a conta já tiver publicado algo) quando a máxima prevista chegar a:</p>
                 <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">
-                  <input type="number" min={25} max={45} defaultValue={config.calor_graus} key={config.calor_graus} onBlur={(e) => Number(e.target.value) !== config.calor_graus && salvar({ calor_graus: Number(e.target.value) })} className="w-16 rounded border border-slate-300 px-1 py-0.5" />
+                  <input type="number" min={25} max={45} defaultValue={config.calor_graus} key={config.calor_graus} onBlur={(e) => Number(e.target.value) !== config.calor_graus && salvar({ calor_graus: Number(e.target.value) })} className="h-11 w-20 rounded-xl border border-slate-300 px-3 text-sm" />
                   °C ou mais
                 </label>
               </div>
@@ -293,12 +279,12 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
             {galeria("calor", "Artes de calor")}
 
             <div className="flex items-start gap-3 border-t border-slate-100 pt-3">
-              <Chave ligado={config.frio_ativo} onClick={() => salvar({ frio_ativo: !config.frio_ativo })} desabilitado={ocupado} />
+              <Switch rotulo="Frio" ligado={config.frio_ativo} onChange={() => salvar({ frio_ativo: !config.frio_ativo })} desabilitado={ocupado} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-slate-900">🥶 Frio</p>
                 <p className="text-xs text-slate-500">Posta uma vez no dia (só se a conta já tiver publicado algo), confirmado em duas leituras seguidas, quando a temperatura de agora estiver em:</p>
                 <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">
-                  <input type="number" min={0} max={25} defaultValue={config.frio_graus} key={`fr${config.frio_graus}`} onBlur={(e) => Number(e.target.value) !== config.frio_graus && salvar({ frio_graus: Number(e.target.value) })} className="w-16 rounded border border-slate-300 px-1 py-0.5" />
+                  <input type="number" min={0} max={25} defaultValue={config.frio_graus} key={`fr${config.frio_graus}`} onBlur={(e) => Number(e.target.value) !== config.frio_graus && salvar({ frio_graus: Number(e.target.value) })} className="h-11 w-20 rounded-xl border border-slate-300 px-3 text-sm" />
                   °C ou menos
                 </label>
               </div>
@@ -309,16 +295,16 @@ export default function StoryWeather({ accountId }: { accountId: string }) {
           <div>
             <span className="mb-1 block text-xs font-medium text-slate-600">Só posta entre</span>
             <div className="flex items-center gap-2 text-sm">
-              <input type="time" defaultValue={config.janela_inicio.slice(0, 5)} key={`i${config.janela_inicio}`} onBlur={(e) => e.target.value && e.target.value !== config.janela_inicio.slice(0, 5) && salvar({ janela_inicio: e.target.value })} className="rounded-md border border-slate-300 px-2 py-1 text-xs" />
+              <input type="time" defaultValue={config.janela_inicio.slice(0, 5)} key={`i${config.janela_inicio}`} onBlur={(e) => e.target.value && e.target.value !== config.janela_inicio.slice(0, 5) && salvar({ janela_inicio: e.target.value })} className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm" />
               e
-              <input type="time" defaultValue={config.janela_fim.slice(0, 5)} key={`f${config.janela_fim}`} onBlur={(e) => e.target.value && e.target.value !== config.janela_fim.slice(0, 5) && salvar({ janela_fim: e.target.value })} className="rounded-md border border-slate-300 px-2 py-1 text-xs" />
+              <input type="time" defaultValue={config.janela_fim.slice(0, 5)} key={`f${config.janela_fim}`} onBlur={(e) => e.target.value && e.target.value !== config.janela_fim.slice(0, 5) && salvar({ janela_fim: e.target.value })} className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm" />
             </div>
           </div>
 
           <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-600">Veja o que o robô enxerga agora, sem publicar nada.</span>
-              <button type="button" onClick={testar} disabled={ocupado || !config.cidade} className="shrink-0 rounded-md border border-sky-200 px-2.5 py-1 text-xs font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-60">Testar agora</button>
+              <button type="button" onClick={testar} disabled={ocupado || !config.cidade} className="min-h-[44px] shrink-0 rounded-xl border border-sky-200 px-4 text-sm font-medium text-sky-700 hover:bg-sky-50 disabled:opacity-60">Testar agora</button>
             </div>
             {teste && (
               <ul className="mt-2 space-y-1 text-xs text-slate-700">

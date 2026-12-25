@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { PendingConnectionPage } from "@/types/database";
+import { lerConexaoPendente } from "@/lib/conexaoPendente";
 import { conectarPagina } from "./actions";
 
 export default async function ConectarPage({
@@ -14,18 +14,11 @@ export default async function ConectarPage({
     return <Mensagem texto="Link inválido." />;
   }
 
-  const admin = createAdminClient();
-  const { data: pending } = await admin
-    .from("pending_connections")
-    .select("payload")
-    .eq("id", pendingId)
-    .maybeSingle();
+  const paginas = await lerConexaoPendente(createAdminClient(), pendingId);
 
-  if (!pending) {
+  if (!paginas) {
     return <Mensagem texto='Essa sessão de conexão expirou. Volte e clique em "Adicionar conta" de novo.' />;
   }
-
-  const paginas = pending.payload as PendingConnectionPage[];
 
   return (
     <main className="mx-auto max-w-xl px-4 py-10">
@@ -41,19 +34,19 @@ export default async function ConectarPage({
           <form
             key={p.page_id}
             action={conectarPagina}
-            className="flex items-center justify-between rounded-xl2 bg-white p-4 shadow-sm ring-1 ring-slate-200"
+            className="flex items-center justify-between gap-3 rounded-xl2 bg-white p-4 shadow-sm ring-1 ring-slate-200"
           >
             <input type="hidden" name="pendingId" value={pendingId} />
             <input type="hidden" name="pageId" value={p.page_id} />
-            <div>
-              <p className="font-medium text-slate-900">{p.name}</p>
-              <p className="text-sm text-slate-500">
+            <div className="min-w-0">
+              <p className="break-words font-medium text-slate-900">{p.name}</p>
+              <p className="truncate text-sm text-slate-500">
                 {p.ig_username ? `@${p.ig_username}` : "conta do Instagram vinculada"}
               </p>
             </div>
             <button
               type="submit"
-              className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-brand-600"
+              className="min-h-[44px] shrink-0 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700"
             >
               Conectar
             </button>
@@ -61,7 +54,7 @@ export default async function ConectarPage({
         ))}
       </div>
 
-      <Link href="/contas" className="mt-6 inline-block text-sm text-slate-500 hover:underline">
+      <Link href="/contas" className="mt-4 inline-flex min-h-[44px] items-center text-sm text-slate-500 hover:underline">
         Cancelar e voltar
       </Link>
     </main>

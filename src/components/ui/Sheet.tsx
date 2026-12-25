@@ -47,7 +47,7 @@ export default function Sheet({
         aria-modal="true"
         aria-label={titulo}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92dvh] w-full animate-sheet-up flex-col rounded-t-3xl bg-white shadow-sheet md:max-w-lg md:rounded-3xl"
+        className="flex max-h-[92dvh] w-full animate-sheet-up flex-col rounded-t-3xl bg-white text-slate-900 shadow-sheet md:max-w-lg md:rounded-3xl"
       >
         <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-slate-200 md:hidden" />
         <div className="flex shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-3">
@@ -55,7 +55,7 @@ export default function Sheet({
           <button
             type="button"
             onClick={onFechar}
-            className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            className="min-h-[44px] shrink-0 rounded-xl border border-slate-200 px-4 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
             Fechar
           </button>

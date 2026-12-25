@@ -23,7 +23,8 @@ export default function Switch({
       disabled={desabilitado}
       onClick={() => onChange(!ligado)}
       className={cx(
-        "relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-60",
+        // O after invisível estica a área do toque para 44 px sem mudar o desenho.
+        "relative h-7 w-12 shrink-0 rounded-full transition-colors after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] disabled:opacity-60",
         ligado ? "bg-green-500" : "bg-slate-300"
       )}
     >

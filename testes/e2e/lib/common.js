@@ -94,6 +94,8 @@ class Ctx {
   }
   cookieHeader(who) { const c = this.cookies[who]; return c ? `${c.name}=${c.value}` : ''; }
   async reset() { const r = await fetch(`${this.supa}/__admin/reset`, { method: 'POST' }); if (!r.ok) throw new Error('backend reset failed'); }
+  // Muda (ou cria) uma linha direto no banco falso: { id, patch } ou { row }.
+  async set(table, body) { const r = await fetch(`${this.supa}/__admin/set/${table}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(`set ${table} failed: ${await r.text()}`); return r.json(); }
   async dump(table) { return (await fetch(`${this.supa}/__admin/dump/${table}`)).json(); }
   async storageKeys() { return (await (await fetch(`${this.supa}/__admin/storage`)).json()).map((o) => o.key); }
   async storageHas(bucket, p) { return (await this.storageKeys()).includes(`${bucket}/${p}`); }

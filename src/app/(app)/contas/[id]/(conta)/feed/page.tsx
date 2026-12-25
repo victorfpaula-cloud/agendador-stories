@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { COLUNAS_DO_POST } from "@/lib/feed";
 import type { FeedPostComDetalhes } from "@/types/database";
 import { IconeSetaDireita } from "@/components/ui/Icones";
 import PublicacoesClient from "./PublicacoesClient";
@@ -12,15 +13,16 @@ export const dynamic = "force-dynamic";
 export default async function FeedDaConta({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string; t?: string } }) {
   const admin = createAdminClient();
 
-  // As duas consultas não dependem uma da outra: rodam juntas.
-  const [{ data: contas }, { data: posts, error }] = await Promise.all([
+  // As duas consultas não dependem uma da outra: rodam juntas. Os posts são
+  // buscados a partir da conta para virem com TODAS as contas de destino: filtrar
+  // a lista de contas dentro do post escondia as outras, e salvar uma edição as tirava.
+  const [{ data: contas }, { data: linhas, error }] = await Promise.all([
     admin.from("accounts").select("id, name, ig_username").eq("is_active", true).order("name", { ascending: true }),
-    admin
-      .from("feed_posts")
-      .select("*, feed_post_media(*), feed_post_accounts!inner(*, accounts(id, name, ig_username))")
-      .eq("feed_post_accounts.account_id", params.id)
-      .order("scheduled_at", { ascending: true }),
+    admin.from("feed_post_accounts").select(`feed_posts!inner(${COLUNAS_DO_POST})`).eq("account_id", params.id),
   ]);
+  const posts = ((linhas ?? []) as unknown as { feed_posts: FeedPostComDetalhes }[])
+    .map((l) => l.feed_posts)
+    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
 
   return (
     <div className="space-y-5">
@@ -34,7 +36,7 @@ export default async function FeedDaConta({ params, searchParams }: { params: { 
         key={searchParams.novo === "1" ? searchParams.t ?? "novo" : "lista"}
         accounts={contas ?? []}
         defaultAccountId={params.id}
-        initialPosts={(posts ?? []) as FeedPostComDetalhes[]}
+        initialPosts={posts}
         abrirNovoInicial={searchParams.novo === "1"}
       />
 

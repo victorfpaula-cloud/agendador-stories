@@ -1,6 +1,7 @@
 import { normalizarColaboradores } from "@/lib/colaboradores";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { COLUNAS_DO_POST } from "@/lib/feed";
 import type { FeedPostMedia } from "@/types/database";
 
 // Editar/excluir uma publicação agendada — rotas novas e isoladas, nada do
@@ -61,29 +62,30 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     return NextResponse.json({ erro: "Uma ou mais contas selecionadas não foram encontradas." }, { status: 404 });
   }
 
-  const { error: erroUpdate } = await admin
+  // Só grava se o post ainda estiver esperando: se o motor começou a publicar
+  // enquanto a edição estava aberta, nada é gravado.
+  const { data: salvo, error: erroUpdate } = await admin
     .from("feed_posts")
     .update({ caption, scheduled_at: scheduledAt, colaboradores })
-    .eq("id", params.id);
+    .eq("id", params.id)
+    .eq("status", "pending")
+    .select("id");
 
   if (erroUpdate) {
     return NextResponse.json({ erro: erroUpdate.message }, { status: 500 });
   }
+  if (!salvo || salvo.length === 0) {
+    return NextResponse.json({ erro: "Essa publicação começou a sair agora. Atualize a página para ver como ficou." }, { status: 409 });
+  }
 
-  // Refaz a lista de contas-alvo do zero — mais simples e seguro do que
-  // calcular a diferença (quem entrou, quem saiu).
-  await admin.from("feed_post_accounts").delete().eq("feed_post_id", params.id);
-  const { error: erroContas } = await admin
-    .from("feed_post_accounts")
-    .insert(accountIds.map((accountId) => ({ feed_post_id: params.id, account_id: accountId })));
-
+  const erroContas = await ajustarContas(admin, params.id, Array.from(new Set(accountIds)));
   if (erroContas) {
-    return NextResponse.json({ erro: erroContas.message }, { status: 500 });
+    return NextResponse.json({ erro: erroContas }, { status: 500 });
   }
 
   const { data: postCompleto, error: erroFetch } = await admin
     .from("feed_posts")
-    .select("*, feed_post_media(*), feed_post_accounts(*, accounts(id, name, ig_username))")
+    .select(COLUNAS_DO_POST)
     .eq("id", params.id)
     .single();
 
@@ -95,6 +97,35 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   return NextResponse.json({ post: postCompleto });
+}
+
+// Acerta as contas de destino. Conta em que o post JÁ SAIU fica intocada: apagar e
+// criar de novo faria o motor publicar outra vez nela. As que ainda não saíram
+// voltam ao zero (sem o erro nem as tentativas de antes). Devolve o erro, se houver.
+async function ajustarContas(admin: ReturnType<typeof createAdminClient>, postId: string, escolhidas: string[]): Promise<string | null> {
+  const { data, error } = await admin.from("feed_post_accounts").select("id, account_id, status").eq("feed_post_id", postId);
+  if (error) return error.message;
+  const atuais = (data ?? []) as { id: string; account_id: string; status: string }[];
+
+  const novas = escolhidas.filter((id) => !atuais.some((a) => a.account_id === id));
+  if (novas.length > 0) {
+    const { error: e } = await admin.from("feed_post_accounts").insert(novas.map((id) => ({ feed_post_id: postId, account_id: id })));
+    if (e) return e.message;
+  }
+
+  const naoSairam = atuais.filter((a) => a.status !== "success");
+  const saem = naoSairam.filter((a) => !escolhidas.includes(a.account_id)).map((a) => a.id);
+  if (saem.length > 0) {
+    const { error: e } = await admin.from("feed_post_accounts").delete().in("id", saem);
+    if (e) return e.message;
+  }
+
+  const ficam = naoSairam.filter((a) => escolhidas.includes(a.account_id)).map((a) => a.id);
+  if (ficam.length > 0) {
+    const { error: e } = await admin.from("feed_post_accounts").update({ status: "pending", tentativas: 0, error_message: null }).in("id", ficam);
+    if (e) return e.message;
+  }
+  return null;
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {

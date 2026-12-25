@@ -20,11 +20,11 @@ export default function Avatar({
 }: {
   nome: string;
   url?: string | null;
-  tamanho?: "sm" | "md" | "lg";
+  tamanho?: "xs" | "sm" | "md" | "lg";
   className?: string;
 }) {
   const [falhou, setFalhou] = useState(false);
-  const dim = { sm: "h-8 w-8 text-xs rounded-xl", md: "h-11 w-11 text-base rounded-2xl", lg: "h-14 w-14 text-xl rounded-2xl" }[tamanho];
+  const dim = { xs: "h-6 w-6 text-[10px] rounded-lg", sm: "h-8 w-8 text-xs rounded-xl", md: "h-11 w-11 text-base rounded-2xl", lg: "h-14 w-14 text-xl rounded-2xl" }[tamanho];
 
   if (url && !falhou) {
     return (

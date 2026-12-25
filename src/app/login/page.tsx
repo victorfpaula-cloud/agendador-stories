@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+
+// Pesado (metade da tela): vem depois que o formulário já apareceu.
+const carregarSupabase = () => import("@/lib/supabase/client");
 
 export default function LoginPage() {
   const router = useRouter();
@@ -11,23 +13,29 @@ export default function LoginPage() {
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
 
+  useEffect(() => {
+    carregarSupabase().catch(() => null);
+  }, []);
+
   async function entrar(e: React.FormEvent) {
     e.preventDefault();
     setErro(null);
     setCarregando(true);
-
-    const supabase = createSupabaseBrowserClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
-
-    setCarregando(false);
-
-    if (error) {
-      setErro("E-mail ou senha inválidos.");
-      return;
+    try {
+      const { createSupabaseBrowserClient } = await carregarSupabase();
+      const { error } = await createSupabaseBrowserClient().auth.signInWithPassword({ email, password: senha });
+      if (error) {
+        // Sem internet também cai aqui: não dizer que a senha está errada.
+        setErro(error.status && error.status < 500 ? "E-mail ou senha inválidos." : "Não consegui falar com o servidor. Confira a internet e tente de novo.");
+        return;
+      }
+      router.push("/hoje");
+      router.refresh();
+    } catch {
+      setErro("Não consegui falar com o servidor. Confira a internet e tente de novo.");
+    } finally {
+      setCarregando(false);
     }
-
-    router.push("/hoje");
-    router.refresh();
   }
 
   return (
@@ -42,19 +50,21 @@ export default function LoginPage() {
         <label className="mb-1 block text-sm font-medium text-slate-700">E-mail</label>
         <input
           type="email"
+          autoComplete="username"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="mb-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+          className="mb-4 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
         />
 
         <label className="mb-1 block text-sm font-medium text-slate-700">Senha</label>
         <input
           type="password"
+          autoComplete="current-password"
           required
           value={senha}
           onChange={(e) => setSenha(e.target.value)}
-          className="mb-4 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+          className="mb-4 h-11 w-full rounded-xl border border-slate-300 px-3 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
         />
 
         {erro && <p className="mb-4 text-sm text-red-600">{erro}</p>}
@@ -62,7 +72,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={carregando}
-          className="w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-brand-600 disabled:opacity-60"
+          className="min-h-[48px] w-full rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
         >
           {carregando ? "Entrando..." : "Entrar"}
         </button>

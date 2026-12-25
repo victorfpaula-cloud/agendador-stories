@@ -23,10 +23,10 @@ export default async function MaisPage() {
           <div className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
             {contas.length === 0 && <p className="px-4 py-4 text-sm text-slate-500">Nenhuma conta ainda.</p>}
             {contas.map((c) => (
-              <div key={c.id} className="flex items-center gap-3 px-4 py-3">
+              <div key={c.id} className="flex items-center gap-3 px-4 py-2.5">
                 <Avatar nome={c.name} url={c.avatar_url} tamanho="sm" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-ink">{c.name}</p>
+                  <p className="break-words text-sm font-semibold text-ink">{c.name}</p>
                   {c.ig_username && <p className="truncate text-xs text-slate-500">@{c.ig_username}</p>}
                 </div>
                 <GerarRelatorio accountId={c.id} />
@@ -77,13 +77,13 @@ export default async function MaisPage() {
               </span>
             </span>
           </a>
-          <Link href="/contas" className="block px-1 text-sm font-semibold text-brand-600 hover:underline">
+          <Link href="/contas" className="inline-flex min-h-[44px] items-center px-1 text-sm font-semibold text-brand-600 hover:underline">
             Ver todas as contas
           </Link>
         </Secao>
 
         <Secao titulo="Sessão">
-          <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/70">
+          <div className="rounded-2xl bg-white py-1 shadow-sm ring-1 ring-slate-200/70">
             <LogoutButton />
           </div>
         </Secao>

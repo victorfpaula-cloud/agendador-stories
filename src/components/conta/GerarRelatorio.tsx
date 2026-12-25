@@ -47,7 +47,7 @@ export default function GerarRelatorio({ accountId }: { accountId: string }) {
       <button
         type="button"
         onClick={() => setAberto(true)}
-        className="whitespace-nowrap rounded-lg border border-indigo-100 bg-white px-3 py-2 text-sm text-slate-600 hover:border-brand-400 hover:text-brand-600"
+        className="min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border border-indigo-100 bg-white px-3 text-sm text-slate-600 hover:border-brand-400 hover:text-brand-600"
       >
         Gerar relatório
       </button>
@@ -74,7 +74,7 @@ export default function GerarRelatorio({ accountId }: { accountId: string }) {
               id="relatorio-mes"
               value={mes}
               onChange={(e) => setMes(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 px-2.5 py-2 text-sm"
+              className="mt-1 h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
             >
               {meses.map((m) => (
                 <option key={m.valor} value={m.valor}>
@@ -105,7 +105,7 @@ export default function GerarRelatorio({ accountId }: { accountId: string }) {
               <button
                 type="button"
                 onClick={() => setAberto(false)}
-                className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"
+                className="min-h-[44px] rounded-xl px-4 text-sm text-slate-600 hover:bg-slate-100"
               >
                 Cancelar
               </button>
@@ -113,7 +113,7 @@ export default function GerarRelatorio({ accountId }: { accountId: string }) {
                 type="button"
                 onClick={gerar}
                 disabled={gerando}
-                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-70"
+                className="min-h-[44px] rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-70"
               >
                 {gerando ? "Gerando…" : "Gerar"}
               </button>

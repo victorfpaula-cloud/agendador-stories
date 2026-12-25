@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { chamarApi, corpoJson } from "@/lib/chamarApi";
 import type { DriveConfig, DriveExecucao, DriveExecucaoResultado } from "@/types/database";
 
 // Mensagem amigável por resultado — pra Victor entender o que aconteceu na
@@ -24,33 +25,6 @@ function formatarDataHora(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(iso));
-}
-
-// Mesmo padrão de tratamento de erro usado no resto do app.
-async function chamarApi(input: string, init?: RequestInit) {
-  let res: Response;
-  try {
-    res = await fetch(input, init);
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique sua internet e tente de novo.");
-  }
-
-  if (res.status === 401 || res.redirected || res.url.includes("/login")) {
-    throw new Error("Sua sessão expirou. Atualize a página e faça login de novo.");
-  }
-
-  let json: any = null;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error("O servidor respondeu de um jeito inesperado. Atualize a página e tente de novo.");
-  }
-
-  if (!res.ok) {
-    throw new Error(json?.erro || "Ocorreu um erro. Tente novamente.");
-  }
-
-  return json;
 }
 
 // "HH:MM:SS" (formato do banco) -> "HH:MM" (formato do <input type="time">).
@@ -89,14 +63,7 @@ export default function DriveConfigClient({
 
     setSalvando(true);
     try {
-      await chamarApi(`/api/accounts/${accountId}/drive-config`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pastaDriveId,
-          horarioPublicacao: horario,
-        }),
-      });
+      await chamarApi(`/api/accounts/${accountId}/drive-config`, corpoJson("PUT", { pastaDriveId, horarioPublicacao: horario }));
       setSalvoEm(
         new Intl.DateTimeFormat("pt-BR", {
           timeZone: "America/Sao_Paulo",
@@ -137,8 +104,8 @@ export default function DriveConfigClient({
             value={pastaDriveId}
             onChange={(e) => setPastaDriveId(e.target.value)}
             disabled={salvando}
-            placeholder="Cole aqui o link ou o ID da pasta do Google Drive"
-            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm"
+            placeholder="Link ou ID da pasta do Google Drive"
+            className="h-11 w-full rounded-xl border border-slate-300 px-3 text-sm"
           />
           <span className="mt-1 block text-xs text-slate-400">
             A pasta que tem, dentro dela, as pastas de cada mês (ex: "08 - Agosto") e, dentro de
@@ -153,7 +120,7 @@ export default function DriveConfigClient({
             value={horario}
             onChange={(e) => setHorario(e.target.value)}
             disabled={salvando}
-            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-sm sm:w-1/2"
+            className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm sm:w-1/2"
           />
           <span className="mt-1 block text-xs text-slate-400">
             Horário em que o post do dia (achado no Drive) é publicado.
@@ -164,7 +131,7 @@ export default function DriveConfigClient({
           type="button"
           onClick={salvar}
           disabled={salvando}
-          className="w-full rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
+          className="min-h-[48px] w-full rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
         >
           {salvando ? "Salvando…" : "Salvar configuração"}
         </button>
@@ -179,7 +146,7 @@ export default function DriveConfigClient({
               type="button"
               onClick={tentarDeNovo}
               disabled={tentandoDeNovo}
-              className="w-full shrink-0 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:border-brand-300 hover:text-brand-600 disabled:opacity-60 sm:w-auto sm:py-1"
+              className="min-h-[44px] w-full shrink-0 rounded-xl border border-slate-200 px-4 text-sm font-medium text-slate-600 hover:border-brand-300 hover:text-brand-600 disabled:opacity-60 sm:w-auto"
             >
               {tentandoDeNovo ? "Tentando…" : "↻ Tentar de novo agora"}
             </button>

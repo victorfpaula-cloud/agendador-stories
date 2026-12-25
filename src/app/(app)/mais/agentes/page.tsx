@@ -24,7 +24,7 @@ export default async function AgentesPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-6 md:py-10">
-      <Link href="/mais" className="mb-2 inline-block text-sm text-brand-600">← Mais</Link>
+      <Link href="/mais" className="-ml-1 mb-1 inline-flex min-h-[44px] items-center px-1 text-sm font-medium text-brand-600">← Mais</Link>
       <Cabecalho titulo="Acesso para agentes" subtitulo="Deixe uma IA (como o Muse) usar o app sem abrir o navegador." />
       <ChavesAgentes inicial={(data ?? []) as ChaveLinha[]} base={base} log={(log ?? []) as LogLinha[]} />
     </main>

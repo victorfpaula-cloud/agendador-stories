@@ -1,4 +1,6 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
+import { explicarErro } from "@/lib/explicarErro";
+import { urlMiniatura } from "@/lib/miniatura";
 import { valeNoDia } from "@/lib/periodo";
 import { MENSAGEM_DIA_FECHADO, carregarDiasFechados, chaveDiaFechado, dataEmSaoPaulo } from "@/lib/diasFechados";
 
@@ -27,6 +29,9 @@ export type ItemDoDia = {
   ignoraDiaFechado?: boolean;
   // Link do arquivo, quando ainda existe (some depois de publicar em alguns tipos).
   midiaUrl?: string | null;
+  // Endereço da miniatura para as telas; nulo = a arte ainda não foi escolhida.
+  miniatura?: string | null;
+  ehVideo?: boolean;
   // Ids para agir sobre o item (usados pela API de agentes).
   ref?: Record<string, string>;
 };
@@ -38,6 +43,30 @@ export const ROTULO_ORIGEM: Record<OrigemItem, string> = {
   feed: "Feed",
   clima: "Clima",
 };
+
+// Em Story Engine e Feed o título diz qual é (categoria, legenda). Nos outros ele já
+// é o nome da origem: "Data especial · Story de data especial" repetia a mesma coisa.
+export function origemETitulo(origem: OrigemItem, titulo: string): string {
+  const rotulo = ROTULO_ORIGEM[origem];
+  return (origem === "engine" || origem === "feed") && titulo !== rotulo ? `${rotulo} · ${titulo}` : titulo;
+}
+
+// Endereço da tela onde se mexe em cada item, já apontando para ele.
+export function telaDoItem(contaId: string, origem: OrigemItem, ref: Record<string, string> = {}): string {
+  const base = `/contas/${contaId}`;
+  switch (origem) {
+    case "semana":
+      return `${base}/stories/semana${ref.slot_id ? `#slot-${ref.slot_id}` : ""}`;
+    case "engine":
+      return `${base}/stories/engine${ref.categoria_id ? `?abrir=${ref.categoria_id}` : ""}`;
+    case "unico":
+      return `${base}/stories/datas${ref.grupo_id ? `#grupo-${ref.grupo_id}` : ""}`;
+    case "feed":
+      return `${base}/feed${ref.post_id ? `#post-${ref.post_id}` : ""}`;
+    case "clima":
+      return `${base}/stories/clima`;
+  }
+}
 
 // ---------- datas (sempre São Paulo, sem horário de verão) ----------
 
@@ -80,12 +109,19 @@ const ROTULO_MIDIA: Record<string, string> = { IMAGE: "Foto", VIDEO: "Vídeo", R
 function resumoLegenda(legenda: string | null | undefined, tipo: string): string {
   const base = (legenda ?? "").replace(/\s+/g, " ").trim();
   if (!base) return ROTULO_MIDIA[tipo] ?? "Publicação";
-  return base.length > 46 ? base.slice(0, 46).trimEnd() + "…" : base;
+  // A tela corta em duas linhas; aqui só evita mandar uma legenda inteira.
+  return base.length > 140 ? base.slice(0, 140).trimEnd() + "…" : base;
 }
 
 // ---------- consulta ----------
 
 type Linha = Record<string, any>;
+
+// Miniatura da primeira mídia de um post do feed (a capa, no carrossel).
+function primeiraMidia(post: Linha): string | null {
+  const midias = [...((post.feed_post_media ?? []) as { id: string; position: number }[])].sort((a, b) => a.position - b.position);
+  return midias[0] ? urlMiniatura("feed", midias[0].id) : null;
+}
 
 export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; contaId?: string }): Promise<{ itens: ItemDoDia[]; falhou: boolean }> {
   const { dia, contaId } = opcoes;
@@ -101,14 +137,14 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
     filtraConta(admin.from("publish_log").select("slot_id, account_id, status, error_message").eq("scheduled_for", dia)),
     admin.from("story_ciclo_horario").select("id, category_id, horario, is_active"),
     filtraConta(admin.from("story_ciclo_categoria").select("id, account_id, nome, dias_semana, ativa, valida_de, valida_ate")),
-    filtraConta(admin.from("story_ciclo_posts").select("id, account_id, category_id, horario_id, status, scheduled_at, error_message, media_url").eq("dia", dia)),
-    filtraConta(admin.from("story_unico_posts").select("id, grupo_id, account_id, scheduled_at, status, error_message, ignora_dia_fechado, media_url").eq("dia", dia)),
+    filtraConta(admin.from("story_ciclo_posts").select("id, account_id, category_id, horario_id, status, scheduled_at, error_message, media_url, media_type").eq("dia", dia)),
+    filtraConta(admin.from("story_unico_posts").select("id, grupo_id, account_id, scheduled_at, status, error_message, ignora_dia_fechado, media_url, media_type").eq("dia", dia)),
     admin
       .from("feed_posts")
-      .select("id, caption, media_type, scheduled_at, feed_post_accounts(id, account_id, status, error_message)")
+      .select("id, caption, media_type, scheduled_at, feed_post_media(id, position), feed_post_accounts(id, account_id, status, error_message)")
       .gte("scheduled_at", inicio)
       .lte("scheduled_at", fim),
-    filtraConta(admin.from("story_weather_posts").select("id, account_id, tipo, status, error_message, created_at, published_at").eq("dia", dia)),
+    filtraConta(admin.from("story_weather_posts").select("id, account_id, tipo, item_id, status, error_message, created_at, published_at").eq("dia", dia)),
     carregarDiasFechados(admin, [dia]),
   ]);
 
@@ -139,6 +175,8 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       titulo: s.media_type === "VIDEO" ? "Vídeo da semana fixa" : "Story da semana fixa",
       detalhe: null,
       midiaUrl: s.media_url ?? null,
+      miniatura: urlMiniatura("semana", s.id, s.media_url),
+      ehVideo: s.media_type === "VIDEO",
       status: log?.status === "success" ? "publicado" : log?.status === "error" ? "erro" : "agendado",
       erro: log?.status === "error" ? (log.error_message ?? null) : null,
     });
@@ -174,6 +212,8 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       titulo: cat.nome,
       detalhe: null,
       midiaUrl: post?.media_url ?? null,
+      miniatura: post ? urlMiniatura("engine", post.id, post.media_url) : null,
+      ehVideo: post?.media_type === "VIDEO",
       status: post ? statusCiclo(post) : "agendado",
       erro: post?.status === "error" && post.error_message !== MENSAGEM_DIA_FECHADO ? (post.error_message ?? null) : null,
     });
@@ -193,6 +233,8 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       origem: "engine",
       titulo: categorias.get(p.category_id)?.nome ?? "Story Engine",
       midiaUrl: p.media_url ?? null,
+      miniatura: urlMiniatura("engine", p.id, p.media_url),
+      ehVideo: p.media_type === "VIDEO",
       detalhe: null,
       status: statusCiclo(p),
       erro: p.status === "error" && p.error_message !== MENSAGEM_DIA_FECHADO ? (p.error_message ?? null) : null,
@@ -215,6 +257,8 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       detalhe: u.ignora_dia_fechado ? "Sai mesmo com o dia fechado" : null,
       ignoraDiaFechado: !!u.ignora_dia_fechado,
       midiaUrl: u.media_url ?? null,
+      miniatura: urlMiniatura("unico", u.id, u.media_url),
+      ehVideo: u.media_type === "VIDEO",
       status: u.status === "success" ? "publicado" : u.status === "error" ? (u.error_message === MENSAGEM_DIA_FECHADO ? "fechado" : "erro") : "agendado",
       erro: u.status === "error" && u.error_message !== MENSAGEM_DIA_FECHADO ? (u.error_message ?? null) : null,
     });
@@ -223,6 +267,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
   // 4) Feed (uma linha por conta-alvo)
   for (const f of (feedR.data ?? []) as Linha[]) {
     const hora = horaSP(f.scheduled_at);
+    const capa = primeiraMidia(f);
     for (const fa of (f.feed_post_accounts ?? []) as Linha[]) {
       if (contaId && fa.account_id !== contaId) continue;
       if (!contaConhecida(fa.account_id)) continue;
@@ -236,6 +281,8 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
         origem: "feed",
         titulo: resumoLegenda(f.caption, f.media_type),
         detalhe: ROTULO_MIDIA[f.media_type] ?? null,
+        miniatura: capa,
+        ehVideo: f.media_type === "REELS" || f.media_type === "VIDEO",
         status: fa.status === "success" ? "publicado" : fa.status === "error" ? "erro" : "agendado",
         erro: fa.status === "error" ? (fa.error_message ?? null) : null,
       });
@@ -257,6 +304,7 @@ export async function buscarLinhaDoDia(admin: Admin, opcoes: { dia: string; cont
       origem: "clima",
       titulo: `Story do clima (${nomeTipo})`,
       detalhe: null,
+      miniatura: w.item_id ? urlMiniatura("clima", w.item_id) : null,
       status: w.status === "success" ? "publicado" : w.status === "error" ? "erro" : "agendado",
       erro: w.status === "error" ? (w.error_message ?? null) : null,
     });
@@ -283,6 +331,9 @@ export type ItemDeAtencao = {
   origem: OrigemItem;
   titulo: string;
   erro: string;
+  miniatura: string | null;
+  // Ids para levar direto ao conserto (slot_id, categoria_id, grupo_id ou post_id).
+  ref: Record<string, string>;
 };
 
 const ERROS_ESPERADOS = ["Conta está pausada", MENSAGEM_DIA_FECHADO];
@@ -293,35 +344,38 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
   const desdeFeed = new Date(Date.now() - 48 * 3_600_000).toISOString();
 
   const [contasR, logsR, ciclosR, unicosR, feedR, slotsR, categoriasR] = await Promise.all([
-    admin.from("accounts").select("id, is_active"),
+    admin.from("accounts").select("id, is_active, token_obtained_at"),
     admin.from("publish_log").select("slot_id, account_id, scheduled_for, status, error_message").eq("status", "error").gte("scheduled_for", ontem),
-    admin.from("story_ciclo_posts").select("id, account_id, category_id, dia, scheduled_at, error_message").eq("status", "error").gte("dia", ontem),
-    admin.from("story_unico_posts").select("id, account_id, dia, scheduled_at, error_message").eq("status", "error").gte("dia", ontem),
+    admin.from("story_ciclo_posts").select("id, account_id, category_id, dia, scheduled_at, error_message, media_url").eq("status", "error").gte("dia", ontem),
+    admin.from("story_unico_posts").select("id, grupo_id, account_id, dia, scheduled_at, error_message, media_url").eq("status", "error").gte("dia", ontem),
     admin
       .from("feed_posts")
-      .select("id, caption, media_type, scheduled_at, feed_post_accounts(id, account_id, status, error_message)")
+      .select("id, caption, media_type, scheduled_at, feed_post_media(id, position), feed_post_accounts(id, account_id, status, error_message)")
       .gte("scheduled_at", desdeFeed),
-    admin.from("schedule_slots").select("id, time_of_day"),
+    admin.from("schedule_slots").select("id, time_of_day, media_url"),
     admin.from("story_ciclo_categoria").select("id, nome"),
   ]);
 
   const falhou = [contasR, logsR, ciclosR, unicosR, feedR, slotsR, categoriasR].some((r) => !!r.error);
   const ativa = new Set(((contasR.data ?? []) as Linha[]).filter((c) => c.is_active).map((c) => c.id as string));
-  const horaDoSlot = new Map(((slotsR.data ?? []) as Linha[]).map((s) => [s.id as string, String(s.time_of_day).slice(0, 5)]));
+  const slots = new Map(((slotsR.data ?? []) as Linha[]).map((s) => [s.id as string, s]));
   const nomeCategoria = new Map(((categoriasR.data ?? []) as Linha[]).map((c) => [c.id as string, c.nome as string]));
 
   const lista: ItemDeAtencao[] = [];
 
   for (const l of (logsR.data ?? []) as Linha[]) {
     if (!ativa.has(l.account_id) || ehErroEsperado(l.error_message)) continue;
+    const slot = slots.get(l.slot_id);
     lista.push({
       chave: `log-${l.slot_id}-${l.scheduled_for}`,
       contaId: l.account_id,
       dia: l.scheduled_for,
-      hora: horaDoSlot.get(l.slot_id) ?? "--:--",
+      hora: slot ? String(slot.time_of_day).slice(0, 5) : "--:--",
       origem: "semana",
       titulo: "Story da semana fixa",
       erro: l.error_message ?? "Erro ao publicar.",
+      miniatura: slot ? urlMiniatura("semana", slot.id, slot.media_url) : null,
+      ref: slot ? { slot_id: slot.id } : {},
     });
   }
   for (const p of (ciclosR.data ?? []) as Linha[]) {
@@ -334,6 +388,8 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
       origem: "engine",
       titulo: nomeCategoria.get(p.category_id) ?? "Story Engine",
       erro: p.error_message ?? "Erro ao publicar.",
+      miniatura: urlMiniatura("engine", p.id, p.media_url),
+      ref: { categoria_id: p.category_id },
     });
   }
   for (const u of (unicosR.data ?? []) as Linha[]) {
@@ -346,6 +402,8 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
       origem: "unico",
       titulo: "Story de data especial",
       erro: u.error_message ?? "Erro ao publicar.",
+      miniatura: urlMiniatura("unico", u.id, u.media_url),
+      ref: { grupo_id: u.grupo_id },
     });
   }
   for (const f of (feedR.data ?? []) as Linha[]) {
@@ -359,10 +417,21 @@ export async function buscarAtencao(admin: Admin, hoje: string): Promise<{ lista
         origem: "feed",
         titulo: resumoLegenda(f.caption, f.media_type),
         erro: fa.error_message ?? "Erro ao publicar.",
+        miniatura: primeiraMidia(f),
+        ref: { post_id: f.id },
       });
     }
   }
 
-  lista.sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
-  return { lista: lista.slice(0, 20), falhou };
+  // Conexão que caiu e já foi renovada: não tem mais o que fazer pelos Stories que
+  // falharam antes. Post do feed continua na lista, porque dá para mandar de novo.
+  const renovada = new Map(((contasR.data ?? []) as Linha[]).map((c) => [c.id as string, Date.parse(c.token_obtained_at ?? "")]));
+  const pendentes = lista.filter((a) => {
+    if (a.origem === "feed" || explicarErro(a.erro)?.motivo !== "token_ou_permissao") return true;
+    const falhouEm = Date.parse(`${a.dia}T${a.hora}:00-03:00`);
+    return !((renovada.get(a.contaId) ?? NaN) > falhouEm);
+  });
+
+  pendentes.sort((a, b) => (b.dia + b.hora).localeCompare(a.dia + a.hora));
+  return { lista: pendentes.slice(0, 20), falhou };
 }

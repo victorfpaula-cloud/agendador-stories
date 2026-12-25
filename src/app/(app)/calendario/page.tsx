@@ -44,7 +44,7 @@ export default async function CalendarioPage({ searchParams }: { searchParams: {
       <Cabecalho titulo="Calendário" subtitulo={tituloMes.charAt(0).toUpperCase() + tituloMes.slice(1) + " · todas as contas"} />
 
       <nav className="mb-4 flex items-center gap-1 rounded-2xl bg-white p-2 shadow-sm ring-1 ring-slate-200/70" aria-label="Semana">
-        <Link href={`/calendario?dia=${somarDias(inicioSemana, -7)}`} aria-label="Semana anterior" className="rounded-xl px-2.5 py-2 text-slate-500 hover:bg-slate-50">
+        <Link href={`/calendario?dia=${somarDias(inicioSemana, -7)}`} aria-label="Semana anterior" className="flex h-12 w-9 shrink-0 items-center justify-center rounded-xl text-lg text-slate-500 hover:bg-slate-50">
           ‹
         </Link>
         <div className="flex flex-1 justify-between">
@@ -56,7 +56,7 @@ export default async function CalendarioPage({ searchParams }: { searchParams: {
                 href={`/calendario?dia=${d}`}
                 aria-current={selecionado ? "date" : undefined}
                 className={cx(
-                  "flex min-w-[2.4rem] flex-col items-center gap-0.5 rounded-xl px-1.5 py-1.5",
+                  "flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl",
                   selecionado ? "bg-brand-600 text-white" : "text-ink hover:bg-slate-50",
                   d === hoje && !selecionado && "ring-1 ring-brand-300"
                 )}
@@ -67,14 +67,14 @@ export default async function CalendarioPage({ searchParams }: { searchParams: {
             );
           })}
         </div>
-        <Link href={`/calendario?dia=${somarDias(inicioSemana, 7)}`} aria-label="Próxima semana" className="rounded-xl px-2.5 py-2 text-slate-500 hover:bg-slate-50">
+        <Link href={`/calendario?dia=${somarDias(inicioSemana, 7)}`} aria-label="Próxima semana" className="flex h-12 w-9 shrink-0 items-center justify-center rounded-xl text-lg text-slate-500 hover:bg-slate-50">
           ›
         </Link>
       </nav>
 
       {dia !== hoje && (
         <p className="mb-3 text-center text-sm">
-          <Link href="/calendario" className="font-semibold text-brand-600 hover:underline">
+          <Link href="/calendario" className="inline-flex min-h-[44px] items-center font-semibold text-brand-600 hover:underline">
             Voltar para hoje
           </Link>
         </p>

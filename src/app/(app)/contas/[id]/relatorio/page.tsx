@@ -26,9 +26,9 @@ export default async function RelatorioDaContaPage({
   const relatorio = await gerarRelatorioMensal(admin, { mes, contaIds: [params.id], incluirFeed });
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-10">
+    <main className="mx-auto max-w-3xl px-4 py-4 md:py-10">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Link href={`/contas/${params.id}`} className="text-sm text-slate-500 hover:underline">
+        <Link href={`/contas/${params.id}`} className="inline-flex min-h-[44px] items-center text-sm font-medium text-slate-600 hover:underline">
           ← Voltar pra {conta.name.trim()}
         </Link>
         <EnviarRelatorioPorEmail accountId={params.id} mes={mes} incluirFeed={incluirFeed} />

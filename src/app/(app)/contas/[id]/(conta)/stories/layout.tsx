@@ -10,7 +10,7 @@ export default function LayoutStories({ children, params }: { children: React.Re
         itens={[
           { href: `${base}/engine`, rotulo: "Story Engine" },
           { href: `${base}/semana`, rotulo: "Semana fixa" },
-          { href: `${base}/datas`, rotulo: "Datas especiais" },
+          { href: `${base}/datas`, rotulo: "Datas especiais", curto: "Datas" },
           { href: `${base}/clima`, rotulo: "Clima" },
         ]}
       />

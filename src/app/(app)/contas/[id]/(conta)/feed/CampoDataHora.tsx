@@ -53,7 +53,7 @@ export default function CampoDataHora({
         type="button"
         onClick={abrir}
         disabled={disabled}
-        className="flex w-full items-center justify-between rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-left text-sm disabled:opacity-60"
+        className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-slate-300 bg-white px-3 text-left text-sm disabled:opacity-60"
       >
         <span className={value ? "text-slate-900" : "text-slate-400"}>
           {value ? formatar(value) : "Escolher data e horário"}
@@ -62,25 +62,25 @@ export default function CampoDataHora({
       </button>
 
       {aberto && (
-        <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div className="grid grid-cols-2 gap-2">
-            <label className="block">
+            <label className="block min-w-0">
               <span className="mb-1 block text-xs font-medium text-slate-500">Dia</span>
               <input
                 type="date"
                 value={data}
                 min={hojeSP()}
                 onChange={(e) => setData(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                className="h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-sm"
               />
             </label>
-            <label className="block">
+            <label className="block min-w-0">
               <span className="mb-1 block text-xs font-medium text-slate-500">Horário</span>
               <input
                 type="time"
                 value={hora}
                 onChange={(e) => setHora(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                className="h-11 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-sm"
               />
             </label>
           </div>
@@ -91,7 +91,7 @@ export default function CampoDataHora({
             <button
               type="button"
               onClick={() => setAberto(false)}
-              className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100"
+              className="min-h-[44px] rounded-xl px-4 text-sm text-slate-600 hover:bg-slate-100"
             >
               Cancelar
             </button>
@@ -99,7 +99,7 @@ export default function CampoDataHora({
               type="button"
               onClick={confirmar}
               disabled={!completo || jaPassou}
-              className="rounded-lg bg-brand-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+              className="min-h-[44px] rounded-xl bg-brand-600 px-6 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
             >
               OK
             </button>

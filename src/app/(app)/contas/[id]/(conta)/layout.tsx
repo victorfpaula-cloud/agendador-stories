@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buscarResumoDaConta } from "@/lib/resumoDaConta";
 import Abas from "@/components/ui/Abas";
-import Avatar from "@/components/ui/Avatar";
 import Pill from "@/components/ui/Pill";
 import ProgressoDoDia from "@/components/conta/ProgressoDoDia";
+import TrocarConta from "@/components/conta/TrocarConta";
 import { IconeSetaEsquerda } from "@/components/ui/Icones";
 
 // Cabeçalho comum das áreas de uma conta: Resumo, Stories, Feed e Ajustes.
@@ -25,25 +25,24 @@ export default async function LayoutDaConta({ children, params }: { children: Re
   const base = `/contas/${conta.id}`;
 
   return (
-    <main className="mx-auto max-w-3xl px-4 lg:max-w-5xl py-6 md:py-10">
-      <Link href="/contas" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-700">
-        <IconeSetaEsquerda className="h-4 w-4" />
-        Contas
-      </Link>
-
-      <header className="rounded-3xl bg-ink p-4 text-white">
-        <div className="flex items-center gap-3">
-          <Avatar nome={conta.name} url={conta.avatar_url} tamanho="lg" />
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-lg font-semibold tracking-tight">{conta.name}</h1>
-            <p className="truncate text-sm text-white/60">{conta.ig_username ? `@${conta.ig_username}` : "Instagram conectado"}</p>
-          </div>
-          {conta.is_active ? <Pill tom="ok">Ativa</Pill> : <Pill tom="pausado">Pausada</Pill>}
+    <main className="mx-auto max-w-3xl px-4 pb-6 pt-3 md:py-8 lg:max-w-5xl">
+      <header className="rounded-3xl bg-ink px-2 pb-3 pt-2 text-white sm:px-3">
+        <div className="flex items-center gap-1">
+          <Link
+            href="/contas"
+            aria-label="Voltar para Contas"
+            className="-ml-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white/60 hover:bg-white/10 hover:text-white"
+          >
+            <IconeSetaEsquerda className="h-5 w-5" />
+          </Link>
+          <TrocarConta key={conta.id} conta={conta} />
+          {/* No celular a linha de baixo já diz "conta pausada": o selo só cortava o nome. */}
+          {!conta.is_active && <Pill tom="pausado" className="mr-2 hidden sm:inline-flex">Pausada</Pill>}
         </div>
         <ProgressoDoDia resumo={resumo} engine={engine} diaHoje={diaSemanaIso} pausada={!conta.is_active} escuro />
       </header>
 
-      <div className="my-4">
+      <div className="my-3">
         <Abas
           itens={[
             { href: base, rotulo: "Resumo", exata: true },

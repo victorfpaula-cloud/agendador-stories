@@ -15,3 +15,4 @@ testes/e2e/logs
 testes/e2e/results
 testes/e2e/shots
 testes/e2e/baseline-app
+testes/e2e/.paralelo

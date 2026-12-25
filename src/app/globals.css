@@ -9,3 +9,19 @@ html {
 body {
   @apply bg-canvas text-slate-900 antialiased;
 }
+
+/* iPhone: campo com letra menor que 16px faz o Safari aproximar a tela ao tocar. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* iPhone: a data por extenso ("25 de dez. de 2026") cabe em meia tela. */
+input::-webkit-date-and-time-value {
+  margin: 0;
+  text-align: left;
+  font-size: 0.875rem;
+}

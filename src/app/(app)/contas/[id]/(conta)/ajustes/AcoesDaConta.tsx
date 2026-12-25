@@ -2,34 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-
-// Mesmo padrão de tratamento de erro usado no resto do app: evita travar em
-// silêncio se a sessão expirou ou o servidor respondeu algo inesperado.
-async function chamarApi(input: string, init?: RequestInit) {
-  let res: Response;
-  try {
-    res = await fetch(input, init);
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique sua internet e tente de novo.");
-  }
-
-  if (res.status === 401 || res.redirected || res.url.includes("/login")) {
-    throw new Error("Sua sessão expirou. Atualize a página e faça login de novo.");
-  }
-
-  let json: any = null;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error("O servidor respondeu de um jeito inesperado. Atualize a página e tente de novo.");
-  }
-
-  if (!res.ok) {
-    throw new Error(json?.erro || "Ocorreu um erro. Tente novamente.");
-  }
-
-  return json;
-}
+import { chamarApi, corpoJson } from "@/lib/chamarApi";
 
 // Ações de conexão da conta: reconectar, pausar/retomar e excluir. É a mesma
 // lógica (e as mesmas confirmações) que ficava nos botões do cartão da lista de
@@ -56,11 +29,7 @@ export default function AcoesDaConta({ contaId, nome, ativaInicial }: { contaId:
     setErro(null);
     setAviso(null);
     try {
-      const json = await chamarApi(`/api/accounts/${contaId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_active: !ativa }),
-      });
+      const json = await chamarApi(`/api/accounts/${contaId}`, corpoJson("PATCH", { is_active: !ativa }));
       setAtiva(!!json.conta?.is_active);
       router.refresh();
     } catch (err) {

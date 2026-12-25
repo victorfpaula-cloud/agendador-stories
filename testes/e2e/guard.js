@@ -40,6 +40,19 @@ function respostaFalsa(url) {
     return new Response(png, { headers: { 'content-type': 'image/png' } });
   }
   const campos = u.searchParams.get('fields') || '';
+  // Conectar conta (só com E2E_TOKEN=1): a lista de Páginas já traz o Instagram; uma vem sem e é conferida à parte.
+  if (u.hostname === 'graph.facebook.com' && u.searchParams.get('access_token') === 'token-falso' && u.pathname.endsWith('/me/accounts')) {
+    record('me/accounts', u.hostname, `${u.pathname}?fields=${campos}&after=${u.searchParams.get('after') || ''}`);
+    const pagina = (n, ig) => ({ id: `900${n}`, name: `Página ${n}`, access_token: `token-da-pagina-${n}`, ...(ig && campos.includes('instagram_business_account') ? { instagram_business_account: { id: `800${n}`, username: `pagina${n}` } } : {}) });
+    if (u.searchParams.get('after')) return Response.json({ data: [pagina(101, true)] });
+    return Response.json({ data: Array.from({ length: 100 }, (_, i) => pagina(i + 1, i % 25 !== 0)), paging: { cursors: { after: 'fim' }, next: 'https://graph.facebook.com/x' } });
+  }
+  const daPagina = /^token-da-pagina-(\d+)$/.exec(u.searchParams.get('access_token') || '');
+  if (u.hostname === 'graph.facebook.com' && daPagina) {
+    record('pagina', u.hostname, u.pathname);
+    if (campos.startsWith('instagram_business_account')) return Response.json(Number(daPagina[1]) === 26 ? { instagram_business_account: { id: '80026', username: 'pagina26' } } : {});
+    if (campos === 'profile_picture_url') return Response.json({});
+  }
   if (u.hostname === 'graph.facebook.com' && campos.startsWith('followers_count')) return Response.json({ followers_count: 1234, media_count: 80 });
   if (u.hostname === 'graph.facebook.com' && campos.includes('like_count')) return Response.json({ data: [
     { id: '1', caption: 'a', media_type: 'VIDEO', media_product_type: 'REELS', timestamp: '2026-12-19T01:30:00+0000', like_count: 90, comments_count: 10 },

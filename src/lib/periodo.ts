@@ -29,3 +29,26 @@ export function lerPeriodo(body: unknown): { patch: Record<string, string | null
   if (ate !== undefined) patch.valida_ate = ate;
   return { patch, erro: null };
 }
+
+// ---------- Datas especiais ----------
+
+// Teto de dias de um agendamento (de uma data até outra).
+export const MAX_DIAS_PERIODO = 60;
+
+// O JavaScript "corrige" datas impossíveis (30/02 vira 02/03) em vez de recusar:
+// só vale se a data voltar igual.
+export function dataExiste(valor: string): boolean {
+  return valor !== "" && lerDataOpcional(valor) !== "invalida";
+}
+
+// Todos os dias de `de` até `ate`, contando os dois. Vazio se `ate` vem antes.
+// Para no teto + 1, só para dar para saber que passou.
+export function diasDoPeriodo(de: string, ate: string): string[] {
+  const dias: string[] = [];
+  const d = new Date(`${de}T12:00:00Z`);
+  for (let dia = de; dia <= ate && dias.length <= MAX_DIAS_PERIODO; dia = d.toISOString().slice(0, 10)) {
+    dias.push(dia);
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return dias;
+}

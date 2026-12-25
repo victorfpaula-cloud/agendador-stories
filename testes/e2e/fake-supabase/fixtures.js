@@ -176,6 +176,19 @@ async function build(BASE) {
     });
   });
 
+  // Qualquer que seja a hora do teste, hoje a conta 1 já tem um Story que saiu e um que falhou
+  // (de madrugada nenhum horário acima passou ainda, e as telas precisam mostrar os dois).
+  for (const status of ['success', 'error']) {
+    if (cposts.some((p) => p.account_id === ACC[0] && p.dia === today && p.status === status)) continue;
+    cpn++;
+    const sched = atSP(today, hhmm(Math.max(0, nowMin - 70))), it = items[cpn % 5];
+    cposts.push({
+      id: ids.cpost(cpn), account_id: ACC[0], category_id: cats[0].id, horario_id: null, item_id: it.id, dia: today, scheduled_at: sched, media_url: null, media_path: null, media_type: 'IMAGE', thumbnail_data_url: it.thumbnail_data_url,
+      status, ig_media_id: status === 'success' ? `1791${cpn}0000` : null, error_message: status === 'error' ? 'Só um erro de teste: mídia recusada pelo Instagram' : null,
+      published_at: status === 'success' ? sched : null, tentativas: status === 'error' ? 3 : 1, created_at: new Date(Date.parse(sched) - 3600000).toISOString(),
+    });
+  }
+
   // ------------------------------------------------------------ Agendamento Único
   const unicos = [];
   let un = 0;

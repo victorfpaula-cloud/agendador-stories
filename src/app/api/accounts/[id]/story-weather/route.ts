@@ -10,7 +10,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     admin.from("story_weather_config").select("*").eq("account_id", params.id).maybeSingle(),
     admin
       .from("story_weather_itens")
-      .select("id, tipo, media_url, media_type, thumbnail_data_url, usado_em, created_at")
+      .select("id, tipo, media_url, media_type, usado_em, created_at")
       .eq("account_id", params.id)
       .order("created_at", { ascending: true }),
     admin

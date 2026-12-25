@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { DriveConfig, DriveExecucao } from "@/types/database";
+import ComoFunciona from "@/components/ui/ComoFunciona";
 import { IconeSetaEsquerda } from "@/components/ui/Icones";
 import DriveConfigClient from "./DriveConfigClient";
 
@@ -30,15 +31,15 @@ export default async function DriveDaContaPage({ params }: { params: { id: strin
 
   return (
     <div className="space-y-4">
-      <Link href={`/contas/${params.id}/feed`} className="inline-flex items-center gap-1 text-sm font-medium text-slate-500 hover:text-slate-700">
+      <Link href={`/contas/${params.id}/feed`} className="-ml-2 inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2 text-sm font-medium text-slate-500 hover:text-slate-700">
         <IconeSetaEsquerda className="h-4 w-4" />
         Feed
       </Link>
 
-      <div className="rounded-2xl bg-brand-50 px-4 py-3 text-sm text-slate-700">
-        <strong className="text-brand-700">Como funciona.</strong> O robô confere a pasta do dia uma vez por dia (às 11h) e cria o post automaticamente
-        para esta conta. O Facebook também pode receber o post: ligue em Ajustes.
-      </div>
+      <ComoFunciona>
+        O robô confere a pasta do dia uma vez por dia (às 11h) e cria o post automaticamente para esta conta. O Facebook também pode receber o post:
+        ligue em Ajustes.
+      </ComoFunciona>
 
       {error && (
         <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-200">

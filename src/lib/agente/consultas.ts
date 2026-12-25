@@ -3,7 +3,7 @@ import { agoraEmSaoPaulo, paraMinutos } from "@/lib/days";
 import { buscarAtencao, buscarLinhaDoDia, ROTULO_ORIGEM, type ItemDoDia } from "@/lib/linhaDoDia";
 import { buscarResultados, mesValido } from "@/lib/resultados";
 import { listarMidiasRecentesInstagram } from "@/lib/meta";
-import { MENSAGEM_DIA_FECHADO } from "@/lib/diasFechados";
+import { explicarErro } from "@/lib/explicarErro";
 
 // Consultas de LEITURA usadas pela API de agentes e pelo servidor MCP. Nada
 // aqui escreve no banco nem fala com o Instagram. Só devolve dados já
@@ -16,18 +16,11 @@ export class ErroDeUso extends Error {}
 export const ehDia = (d: unknown): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(new Date(`${d}T12:00:00Z`).getTime());
 export const ehId = (d: unknown): d is string => typeof d === "string" && /^[0-9a-f-]{36}$/i.test(d);
 
-// Traduz a mensagem crua de erro numa categoria + o que fazer. Heurística por
-// texto; a mensagem original continua em `erro`.
+// Traduz a mensagem crua de erro numa categoria + o que fazer (regras em
+// lib/explicarErro.ts, as mesmas das telas); a mensagem original continua em `erro`.
 export function classificarErro(msg: string | null | undefined): { motivo: string; o_que_fazer: string } | null {
-  if (!msg) return null;
-  const m = msg.toLowerCase();
-  if (msg.startsWith(MENSAGEM_DIA_FECHADO) || m.includes("dia fechado")) return { motivo: "dia_fechado", o_que_fazer: "O dia estava fechado. Para sair mesmo assim, agende em Datas especiais com ignorar_dia_fechado=true." };
-  if (m.includes("pausada")) return { motivo: "conta_pausada", o_que_fazer: "A conta estava pausada. Retome a conta e reagende." };
-  if (m.includes("access token") || m.includes("oauth") || m.includes("session has expired") || m.includes("token") || m.includes("(#190)") || m.includes("(#10)") || m.includes("permission")) return { motivo: "token_ou_permissao", o_que_fazer: "A conexão com o Instagram expirou ou perdeu permissão. Use reconectar_conta; se não resolver, faça o login no Instagram de novo pelo app (Ajustes da conta)." };
-  if (m.includes("rate limit") || m.includes("too many") || m.includes("(#4)") || m.includes("(#17)") || m.includes("(#32)") || m.includes("(#613)")) return { motivo: "limite_da_meta", o_que_fazer: "Limite de chamadas/publicações da Meta. Espere um pouco e reagende." };
-  if (m.includes("image_url") || m.includes("video_url") || m.includes("media") || m.includes("aspect") || m.includes("format") || m.includes("mídia") || m.includes("arquivo") || m.includes("(#100)") || m.includes("2207")) return { motivo: "midia_recusada", o_que_fazer: "O Instagram recusou a mídia (formato, proporção, tamanho ou link). Troque a arte por outra e reagende." };
-  if (m.includes("timeout") || m.includes("timed out") || m.includes("econn") || m.includes("fetch failed") || m.includes("503") || m.includes("502")) return { motivo: "instabilidade", o_que_fazer: "Falha de rede/instabilidade. Pode reagendar." };
-  return { motivo: "outro", o_que_fazer: "Veja a mensagem em `erro`; se persistir, avise o Victor." };
+  const e = explicarErro(msg);
+  return e && { motivo: e.motivo, o_que_fazer: e.o_que_fazer };
 }
 
 function item(i: ItemDoDia, nomes: Map<string, string>) {

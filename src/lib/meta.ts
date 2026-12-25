@@ -1,3 +1,5 @@
+import type { PendingConnectionPage } from "@/types/database";
+
 // Funções de integração com a Graph API do Meta (Facebook Login for Business +
 // Instagram Content Publishing). Documentação oficial:
 // https://developers.facebook.com/docs/instagram-platform
@@ -73,24 +75,78 @@ interface PaginaFacebook {
   id: string;
   name: string;
   access_token: string;
+  instagram_business_account?: { id: string; username?: string };
 }
 
-export async function listarPaginasGerenciadas(userAccessToken: string): Promise<PaginaFacebook[]> {
-  const json = await graphFetch("/me/accounts", {
-    fields: "id,name,access_token",
-    access_token: userAccessToken,
-    limit: "100",
-  });
-  return (json.data ?? []) as PaginaFacebook[];
+// Todas as Páginas que o token enxerga (a Meta manda de 100 em 100).
+export async function listarPaginasGerenciadas(userAccessToken: string, campos = "id,name,access_token"): Promise<PaginaFacebook[]> {
+  const paginas: PaginaFacebook[] = [];
+  let depois: string | undefined;
+  for (let volta = 0; volta < 20; volta++) {
+    const json = await graphFetch("/me/accounts", {
+      fields: campos,
+      access_token: userAccessToken,
+      limit: "100",
+      ...(depois ? { after: depois } : {}),
+    });
+    paginas.push(...((json.data ?? []) as PaginaFacebook[]));
+    depois = json.paging?.next ? json.paging?.cursors?.after : undefined;
+    if (!depois) break;
+  }
+  return paginas;
 }
 
-export async function buscarContaInstagramDaPagina(pageId: string, pageAccessToken: string) {
+async function buscarContaInstagramDaPagina(pageId: string, pageAccessToken: string) {
   const json = await graphFetch(`/${pageId}`, {
     fields: "instagram_business_account{id,username}",
     access_token: pageAccessToken,
   });
-  const conta = json.instagram_business_account as { id: string; username?: string } | undefined;
-  return conta ?? null;
+  return (json.instagram_business_account as { id: string; username?: string } | undefined) ?? null;
+}
+
+// Páginas com Instagram profissional, prontas para conectar. O Instagram já vem na
+// própria lista: antes era uma consulta por Página, em fila, e conectar uma conta
+// levava de 18 a 29 segundos. Só quem veio sem Instagram é conferido um a um, com o
+// token da própria Página e vários ao mesmo tempo.
+export async function listarPaginasComInstagram(userAccessToken: string): Promise<{ paginas: number; candidatas: PendingConnectionPage[] }> {
+  let lista: PaginaFacebook[];
+  try {
+    lista = await listarPaginasGerenciadas(userAccessToken, "id,name,access_token,instagram_business_account{id,username}");
+  } catch {
+    // A Meta às vezes recusa a lista com muitos campos: pede só o básico.
+    lista = await listarPaginasGerenciadas(userAccessToken);
+  }
+
+  let erro: unknown = null;
+  const semInstagram = lista.filter((p) => !p.instagram_business_account);
+  const JUNTAS = 10;
+  for (let i = 0; i < semInstagram.length; i += JUNTAS) {
+    await Promise.all(
+      semInstagram.slice(i, i + JUNTAS).map(async (p) => {
+        try {
+          p.instagram_business_account = (await buscarContaInstagramDaPagina(p.id, p.access_token)) ?? undefined;
+        } catch (err) {
+          erro = err;
+        }
+      })
+    );
+  }
+
+  const candidatas = lista.flatMap((p) =>
+    p.instagram_business_account
+      ? [{
+          page_id: p.id,
+          name: p.name,
+          ig_user_id: p.instagram_business_account.id,
+          ig_username: p.instagram_business_account.username ?? null,
+          page_access_token: p.access_token,
+        }]
+      : []
+  );
+  // Uma Página com problema não impede as outras; mas, se não sobrou nenhuma, o
+  // motivo verdadeiro é o erro da Meta.
+  if (candidatas.length === 0 && erro) throw erro;
+  return { paginas: lista.length, candidatas };
 }
 
 // Busca a foto de perfil atual do Instagram direto na Graph API, usando o

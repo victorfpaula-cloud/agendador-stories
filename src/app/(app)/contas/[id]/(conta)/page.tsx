@@ -28,7 +28,7 @@ export default async function ResumoDaConta({ params }: { params: { id: string }
           Novo post
         </Link>
         <Link
-          href={`${base}/stories/datas`}
+          href={`${base}/stories/datas?novo=1`}
           className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-ink hover:bg-slate-50"
         >
           <IconeFoto className="h-5 w-5" />

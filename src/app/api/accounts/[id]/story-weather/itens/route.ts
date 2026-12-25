@@ -28,7 +28,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const { data, error } = await admin
     .from("story_weather_itens")
     .insert(itens.map((i) => ({ account_id: params.id, tipo, media_url: i.url, media_path: i.path, media_type: i.mediaType, thumbnail_data_url: i.thumbnailDataUrl ?? null })))
-    .select("id, tipo, media_url, media_type, thumbnail_data_url, usado_em, created_at");
+    .select("id, tipo, media_url, media_type, usado_em, created_at");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
   return NextResponse.json({ itens: data ?? [] });
 }

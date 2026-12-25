@@ -1,16 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-
-// Teto de dias de um agendamento por período (de uma data até outra).
-const MAX_DIAS_PERIODO = 60;
-
-// O JavaScript "corrige" datas impossíveis (30/02 vira 02/03) em vez de
-// recusar — então confere que a data volta igual depois de convertida.
-function dataExiste(aaaaMmDd: string): boolean {
-  const d = new Date(`${aaaaMmDd}T12:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === aaaaMmDd;
-}
+import { MAX_DIAS_PERIODO, dataExiste } from "@/lib/periodo";
 
 // Agendamento Único: uma mídia, uma data/horário inicial e 1–7 dias seguidos
 // — ou, por período (pedido do Victor em 11/12/2026), da data inicial até uma
@@ -24,12 +15,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   let dias = Number(body?.dias);
   const m = body?.media as { url?: string; path?: string; mediaType?: string; thumbnailDataUrl?: string | null } | undefined;
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !dataExiste(data) || !/^\d{2}:\d{2}$/.test(hora)) {
+  if (!dataExiste(data) || !/^\d{2}:\d{2}$/.test(hora)) {
     return NextResponse.json({ erro: "Escolha a data e o horário." }, { status: 400 });
   }
   if (ate !== null) {
     // Por período: os dias vêm da diferença entre a data inicial e a final.
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(ate) || !dataExiste(ate)) {
+    if (!dataExiste(ate)) {
       return NextResponse.json({ erro: "Escolha a data final do período." }, { status: 400 });
     }
     const dif = (Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${data}T12:00:00Z`)) / 86_400_000;

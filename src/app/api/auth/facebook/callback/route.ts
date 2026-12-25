@@ -1,13 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomUUID } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  trocarCodigoPorTokenCurto,
-  trocarPorTokenLongaDuracao,
-  listarPaginasGerenciadas,
-  buscarContaInstagramDaPagina,
-} from "@/lib/meta";
-import type { PendingConnectionPage } from "@/types/database";
+import { guardarConexaoPendente } from "@/lib/conexaoPendente";
+import { listarPaginasComInstagram, trocarCodigoPorTokenCurto, trocarPorTokenLongaDuracao } from "@/lib/meta";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -42,21 +39,7 @@ export async function GET(req: NextRequest) {
   try {
     const tokenCurto = await trocarCodigoPorTokenCurto(code);
     const tokenLongo = await trocarPorTokenLongaDuracao(tokenCurto);
-    const paginas = await listarPaginasGerenciadas(tokenLongo);
-
-    const candidatas: PendingConnectionPage[] = [];
-    for (const pagina of paginas) {
-      const ig = await buscarContaInstagramDaPagina(pagina.id, pagina.access_token);
-      if (ig) {
-        candidatas.push({
-          page_id: pagina.id,
-          name: pagina.name,
-          ig_user_id: ig.id,
-          ig_username: ig.username ?? null,
-          page_access_token: pagina.access_token,
-        });
-      }
-    }
+    const { candidatas } = await listarPaginasComInstagram(tokenLongo);
 
     if (candidatas.length === 0) {
       return NextResponse.redirect(
@@ -66,16 +49,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const pendingId = randomUUID();
-    await admin.from("pending_connections").insert({ id: pendingId, payload: candidatas });
-
-    // limpeza oportunista de handshakes velhos (> 1h)
-    await admin
-      .from("pending_connections")
-      .delete()
-      .lt("created_at", new Date(Date.now() - 60 * 60 * 1000).toISOString());
-
-    return NextResponse.redirect(`${site}/contas/conectar?pid=${pendingId}`);
+    return NextResponse.redirect(`${site}${await guardarConexaoPendente(admin, candidatas)}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Erro ao conectar com o Facebook.";
     return NextResponse.redirect(`${site}/contas?erro=${encodeURIComponent(msg)}`);

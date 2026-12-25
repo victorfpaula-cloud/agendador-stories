@@ -16,11 +16,11 @@ export default function ErroRelatorio({ error, reset }: { error: Error & { diges
           <button
             type="button"
             onClick={reset}
-            className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+            className="min-h-[44px] rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
           >
             Tentar de novo
           </button>
-          <Link href=".." className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100">
+          <Link href=".." className="inline-flex min-h-[44px] items-center rounded-xl px-4 text-sm text-slate-600 hover:bg-slate-100">
             Voltar
           </Link>
         </div>

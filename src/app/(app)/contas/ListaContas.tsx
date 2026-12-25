@@ -7,6 +7,7 @@ import Avatar from "@/components/ui/Avatar";
 import Pill from "@/components/ui/Pill";
 import ProgressoDoDia, { type ResumoDoDia, type ResumoStoryEngine } from "@/components/conta/ProgressoDoDia";
 import { IconeMaisSinal } from "@/components/ui/Icones";
+import { chamarApi } from "@/lib/chamarApi";
 
 export type { ResumoDoDia, ResumoStoryEngine };
 
@@ -17,34 +18,6 @@ export type { ResumoDoDia, ResumoStoryEngine };
 // o caso de uso: deixar a tela aberta e ver os números subindo sozinhos ao
 // longo do dia, sem precisar dar refresh manual.
 const INTERVALO_RESUMO_MS = 90_000;
-
-// Mesmo padrão de tratamento de erro usado no resto do app: evita travar
-// silenciosamente se a sessão expirou ou o servidor respondeu algo inesperado.
-async function chamarApi(input: string, init?: RequestInit) {
-  let res: Response;
-  try {
-    res = await fetch(input, init);
-  } catch {
-    throw new Error("Sem conexão com o servidor. Verifique sua internet e tente de novo.");
-  }
-
-  if (res.status === 401 || res.redirected || res.url.includes("/login")) {
-    throw new Error("Sua sessão expirou. Atualize a página e faça login de novo.");
-  }
-
-  let json: any = null;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error("O servidor respondeu de um jeito inesperado. Atualize a página e tente de novo.");
-  }
-
-  if (!res.ok) {
-    throw new Error(json?.erro || "Ocorreu um erro. Tente novamente.");
-  }
-
-  return json;
-}
 
 export default function ListaContas({
   initialContas,
@@ -65,6 +38,15 @@ export default function ListaContas({
   const [avatares, setAvatares] = useState<Record<string, string | null>>(() =>
     Object.fromEntries(initialContas.map((c) => [c.id, c.avatar_url ?? null]))
   );
+
+  // "Adicionar conta" espera a resposta do Facebook: mostra que está buscando.
+  const [conectando, setConectando] = useState(false);
+  useEffect(() => {
+    // Voltando pela seta do navegador, a página pode voltar do cache com o aviso ligado.
+    const aoVoltar = () => setConectando(false);
+    window.addEventListener("pageshow", aoVoltar);
+    return () => window.removeEventListener("pageshow", aoVoltar);
+  }, []);
 
   // Ativas primeiro (em ordem alfabética), pausadas por último.
   const contasOrdenadas = [...contas].sort(
@@ -141,7 +123,7 @@ export default function ListaContas({
           <div className="flex items-center gap-3">
             <Avatar nome={conta.name} url={avatares[conta.id] ?? null} />
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold text-ink group-hover:text-brand-700">{conta.name}</p>
+              <p className="break-words font-semibold leading-tight text-ink group-hover:text-brand-700">{conta.name}</p>
               <p className="truncate text-sm text-slate-500">{conta.ig_username ? `@${conta.ig_username}` : "Instagram conectado"}</p>
             </div>
             {conta.is_active ? <Pill tom="ok">Ativa</Pill> : <Pill tom="pausado">Pausada</Pill>}
@@ -157,10 +139,12 @@ export default function ListaContas({
 
       <a
         href="/api/accounts/connect"
+        onClick={() => setConectando(true)}
+        aria-busy={conectando}
         className="flex min-h-[7rem] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 p-5 text-slate-500 transition hover:border-brand-400 hover:text-brand-600"
       >
         <IconeMaisSinal className="mb-1 h-6 w-6" />
-        <span className="text-sm font-semibold">Adicionar conta</span>
+        <span className="text-sm font-semibold">{conectando ? "Buscando suas contas…" : "Adicionar conta"}</span>
       </a>
     </div>
   );
