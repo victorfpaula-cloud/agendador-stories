@@ -1,0 +1,40 @@
+# Testes completos a cada envio de código, inclusive os de tela (iPhone e computador).
+# Tudo com banco falso e dados inventados: nada é publicado e nenhuma chave é usada.
+# A trava que impede uma versão ruim de ir pro ar é outra: testes/e2e/antes-do-ar.sh, na Vercel.
+name: Testes
+
+on:
+  push: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tudo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # a mesma da Vercel
+          cache: npm
+      - run: npm ci
+      - name: Navegador
+        run: npm install -g playwright@1.63.0 && playwright install --with-deps chromium
+      - name: Testes
+        run: NODE_PATH="$(npm root -g)" JUNTOS=4 testes/e2e/paralelo.sh
+      - name: Guardar o que aconteceu
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testes
+          path: |
+            testes/e2e/logs
+            testes/e2e/results
+          retention-days: 7

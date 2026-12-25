@@ -94,17 +94,16 @@ público no redirect), mas o login e a navegação já dá pra testar aqui.
 
 ## Passo 6 — Ligar o motor de publicação (cron)
 
-Escolha **uma** das duas opções (não precisa das duas):
-
-**Opção A — Supabase Cron (recomendada)**
 No SQL Editor do Supabase, edite `supabase/cron.sql` trocando a URL e o `CRON_SECRET`
 pelos valores reais, e rode o script. Ative as extensões `pg_cron` e `pg_net` em
 **Database → Extensions** se ainda não estiverem ativas.
 
-**Opção B — GitHub Actions**
-Em **Settings → Secrets and variables → Actions** do repositório, crie os secrets
-`SITE_URL` e `CRON_SECRET`. O workflow em `.github/workflows/publish-cron.yml` já
-roda a cada 5 minutos sozinho.
+> **Não ligue** o workflow `.github/workflows/publish-cron.yml`: ele é de antes do cron do
+> Supabase, e os dois juntos publicam em dobro.
+
+O vigia não precisa de nada: a Vercel (`vercel.json`) e o GitHub
+(`.github/workflows/vigia.yml`) conferem sozinhos, de 30 em 30 minutos, se as
+publicações estão rodando, e avisam por e-mail quando param.
 
 ## Passo 7 — Usar
 
@@ -120,6 +119,18 @@ Pra reconectar uma conta cujo token expirou (acontece a cada ~60 dias, ou se alg
 publicação começar a falhar por erro de permissão), é só clicar em **Adicionar conta**
 de novo (ou no botão **Reconectar** dentro da própria conta) e escolher a mesma Página —
 ele atualiza a conexão sem duplicar nada.
+
+## Atualizar com segurança
+
+Cada envio pro GitHub é testado sozinho, com banco falso e sem publicar nada:
+
+- **Na Vercel** (`testes/e2e/antes-do-ar.sh`): se um teste falhar, a versão nova não vai
+  pro ar e a que está no ar continua funcionando.
+- **No GitHub** (aba Actions → Testes): os mesmos testes e mais os de tela, no iPhone e no
+  computador.
+
+Pra rodar aqui: `testes/e2e/paralelo.sh`. Emergência: `[pular testes]` na mensagem do
+commit. Pra voltar na hora à versão anterior: Vercel → Deployments → ⋯ → **Instant Rollback**.
 
 ---
 

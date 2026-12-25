@@ -3,6 +3,7 @@
 #   ./paralelo.sh                     build + todos os grupos
 #   ./paralelo.sh api muse            só estes grupos
 #   SKIP_BUILD=1 ./paralelo.sh ...    reaproveita o último build
+#   E2E_HORA=23:58 ./paralelo.sh ...  como se fosse essa hora em São Paulo (só os grupos sem navegador)
 #   ./paralelo.sh abrir               build + deixa uma cópia aberta em localhost:3300 (banco falso em 54321) para olhar; ./stop.sh fecha
 # Grupos: api, robustez, muse, conexao (sem navegador) e celular, computador, toque, fluxos1, fluxos2 (Playwright).
 # Nada sai da máquina (guard.js) e o código testado é uma cópia em .paralelo/base: o projeto não é tocado.
@@ -15,11 +16,18 @@ if [ $# -gt 0 ]; then GRUPOS=("$@"); else GRUPOS=("${SEM_NAVEGADOR[@]}" "${COM_N
 # Portas da base: cada cópia troca só o último algarismo, então o texto gravado no build não muda de tamanho.
 APP0=3390; SUPA0=54390
 mkdir -p "$AREA" "$E2E/logs" "$E2E/results"
+if [ -n "${E2E_HORA:-}" ]; then
+  # Sempre para a frente (até 24 h): sessão e chaves de teste nunca parecem vencidas.
+  export E2E_ADIANTA_MS=$(( ( ($(TZ=America/Sao_Paulo date -d "$E2E_HORA" +%s) - $(date +%s) + 86400) % 86400 ) * 1000 )) NODE_OPTIONS="--require $E2E/relogio.js"
+  node -e "console.log('>> relógio dos testes:', new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))"
+fi
 T0=$(date +%s)
 
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
   rm -rf "$BASE"; mkdir -p "$BASE"
-  (cd "$REPO_DIR" && git ls-files -co --exclude-standard -- . ':!testes' ':!docs' ':!supabase' | while read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done | tar -cf - -T -) | tar -xf - -C "$BASE"
+  # Só o que está no projeto (ou é novo); sem o git por perto, tudo menos o que é gerado.
+  if git -C "$REPO_DIR" rev-parse >/dev/null 2>&1; then (cd "$REPO_DIR" && git ls-files -co --exclude-standard -- . ':!testes' ':!docs' ':!supabase' | while read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done | tar -cf - -T -)
+  else tar -C "$REPO_DIR" --exclude=./node_modules --exclude=./.next --exclude=./.vercel --exclude=./testes --exclude='./.env*' -cf - .; fi | tar -xf - -C "$BASE"
   ln -s "$REPO_DIR/node_modules" "$BASE/node_modules"
   BUILD_ONLY=1 SUPA_PORT=$SUPA0 "$E2E/start.sh" "$BASE" $APP0 paralelo || exit 1
   rm -rf "$BASE/.next/cache"

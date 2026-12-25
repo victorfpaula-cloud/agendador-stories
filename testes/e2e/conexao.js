@@ -45,7 +45,7 @@ let ok = 0, nok = 0;
     const ativas = await todas('token-bom'), l = limites(), e = emails().length; const r = await cron('gerar-tudo'); eq([r.status, r.json.conexoes], [200, { conferidas: 4, renovadas: 0, caidas: 0, sem_resposta: 0 }]); sim(!JSON.stringify(r.json).includes('token-'), 'token na resposta');
     for (const a of await ctx.dump('accounts')) eq([!!a.conexao_verificada_em, a.conexao_erro, a.conexao_avisada_em, a.page_access_token, a.token_obtained_at === (a.is_active ? ativas.find((x) => x.id === a.id) : a).token_obtained_at], [a.is_active, null, null, 'token-bom', true]);
     eq((await cron('gerar-tudo')).json.conexoes.conferidas, 0, 'segunda rodada'); eq([limites() - l, emails().length - e], [4, 0]);
-    await muda(ativas[0], { conexao_verificada_em: horas(30) }); await muda(ativas[1], { conexao_verificada_em: horas(0.1) }); eq((await cron('gerar-tudo')).json.conexoes.conferidas, 1, 'a de ontem é conferida de novo');
+    await muda(ativas[0], { conexao_verificada_em: horas(30) }); await muda(ativas[1], { conexao_verificada_em: horas(0) }); eq((await cron('gerar-tudo')).json.conexoes.conferidas, 1, 'a de ontem é conferida de novo');
   });
   await caso('conferência: caiu e renova sozinha, sem incomodar', async () => {
     const [a] = await todas('token-bom'); await muda(a, { page_id: '9002', page_access_token: 'token-morto' }); const e = emails().length; eq((await cron('gerar-tudo')).json.conexoes, { conferidas: 4, renovadas: 1, caidas: 0, sem_resposta: 0 });

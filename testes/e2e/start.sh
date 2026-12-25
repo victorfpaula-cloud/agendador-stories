@@ -81,7 +81,7 @@ if [ "${BUILD_ONLY:-0}" = 1 ]; then echo ">> build pronto em $DIR/.next"; exit 0
 
 # ---------------------------------------------------------------- start app (outbound guard preloaded)
 : > "$E2E/logs/guard-$PORT.jsonl"
-E2E_GUARD_LOG="$E2E/logs/guard-$PORT.jsonl" NODE_OPTIONS="--require $E2E/guard.js" \
+E2E_GUARD_LOG="$E2E/logs/guard-$PORT.jsonl" NODE_OPTIONS="${NODE_OPTIONS:-} --require $E2E/guard.js" \
   setsid nohup node_modules/.bin/next start -p "$PORT" > "$E2E/logs/app-$LABEL.log" 2>&1 &
 echo $! > "$E2E/.run/app-$PORT.pid"
 for i in $(seq 1 90); do curl -fs -o /dev/null "http://localhost:$PORT/login" 2>/dev/null && break; sleep 1; done
