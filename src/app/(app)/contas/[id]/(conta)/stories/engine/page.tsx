@@ -9,7 +9,9 @@ import CicloClient, { type CategoriaComHorarios, type Contagem, type Previa } fr
 // /api/cron/gerar-stories-ciclo e /api/cron/publicar-stories-ciclo).
 export const dynamic = "force-dynamic";
 
-export default async function StoryEnginePage({ params, searchParams }: { params: { id: string }; searchParams: { nova?: string; t?: string; abrir?: string } }) {
+export default async function StoryEnginePage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ nova?: string; t?: string; abrir?: string }> }) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { data: categorias, error } = await admin

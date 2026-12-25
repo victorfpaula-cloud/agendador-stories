@@ -10,7 +10,8 @@ import WeekEditor, { type SlotDaTela } from "./WeekEditor";
 // Semana fixa: você escolhe a foto ou o vídeo de cada dia e horário; repete toda semana.
 export const dynamic = "force-dynamic";
 
-export default async function SemanaFixaPage({ params }: { params: { id: string } }) {
+export default async function SemanaFixaPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { diaSemanaIso, dataISO } = agoraEmSaoPaulo();

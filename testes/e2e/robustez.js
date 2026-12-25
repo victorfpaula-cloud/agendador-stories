@@ -174,6 +174,10 @@ const destinos = async (p) => (await dump('feed_post_accounts')).filter((a) => a
     const conta = (await dump('drive_config'))[0].account_id; await fetch(`${SUPA}/rest/v1/drive_config?account_id=eq.${conta}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pasta_drive_id: 'pasta-mae', horario_publicacao: '23:59:30' }) });
     await cron('ler-drive'); const p = (await dump('feed_posts')).find((x) => x.source === 'drive'); eq(Date.parse(p.scheduled_at), Date.parse(`${hojeSP()}T23:59:30-03:00`));
   });
+  await caso('Drive: a legenda em PDF é lida, com acentos', async () => {
+    const conta = (await dump('drive_config'))[0].account_id; await fetch(`${SUPA}/rest/v1/drive_config?account_id=eq.${conta}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pasta_drive_id: 'pasta-pdf', horario_publicacao: '23:59:30' }) });
+    await cron('ler-drive'); const p = (await dump('feed_posts')).find((x) => x.source === 'drive'); eq(p.caption, 'Promoção de verão: 20% de desconto até sábado!\nPeça já a sua encomenda, é só chamar no direct.\n#confeitaria #açaí');
+  });
   await caso('Datas especiais: 3 falhas => erro, 1 e-mail e a arte continua guardada', async () => {
     const u = await unico(); const e = emails(); for (let i = 0; i < 4; i++) await cron('publicar-tudo');
     const d = await ver('story_unico_posts', u.id); eq([d.status, d.tentativas, !!d.media_url], ['error', 3, true]); eq(emails() - e, 1);

@@ -7,7 +7,8 @@ function normalizarHorario(valor: unknown): string | null {
   return `${valor}:00`;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const categoryId = params.id;
 

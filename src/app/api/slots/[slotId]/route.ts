@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { removerMidia } from "@/lib/storage";
 
-export async function PATCH(req: NextRequest, { params }: { params: { slotId: string } }) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ slotId: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { slotId } = params;
 
@@ -66,7 +67,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { slotId: st
   return NextResponse.json({ slot: slotAtualizado });
 }
 
-export async function DELETE(_req: NextRequest, { params }: { params: { slotId: string } }) {
+export async function DELETE(_req: NextRequest, props: { params: Promise<{ slotId: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { slotId } = params;
 

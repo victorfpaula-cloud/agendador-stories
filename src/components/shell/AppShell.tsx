@@ -9,7 +9,7 @@ import { cx } from "@/components/ui/cx";
 import { ContextoContas, type ContaDoMenu } from "./ContextoContas";
 import { IconeContas, IconeFoto, IconeHoje, IconeMais, IconeMaisSinal, IconeResultados, IconeSetaDireita } from "@/components/ui/Icones";
 
-type ItemNav = { href: string; rotulo: string; Icone: (p: { className?: string }) => JSX.Element };
+type ItemNav = { href: string; rotulo: string; Icone: (p: { className?: string }) => React.JSX.Element };
 
 const ITENS: ItemNav[] = [
   { href: "/hoje", rotulo: "Hoje", Icone: IconeHoje },

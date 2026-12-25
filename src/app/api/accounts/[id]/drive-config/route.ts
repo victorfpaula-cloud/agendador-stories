@@ -6,7 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 // drive_config, chave primária account_id. Protegida pela sessão normal
 // (middleware.ts já exige login em qualquer rota que não esteja na lista de
 // rotas públicas — essa não está, então só quem estiver logado acessa).
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { data, error } = await admin.from("drive_config").select("*").eq("account_id", params.id).maybeSingle();
 
@@ -16,7 +17,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({ config: data });
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const accountId = params.id;
 

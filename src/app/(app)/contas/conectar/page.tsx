@@ -3,11 +3,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { lerConexaoPendente } from "@/lib/conexaoPendente";
 import { conectarPagina } from "./actions";
 
-export default async function ConectarPage({
-  searchParams,
-}: {
-  searchParams: { pid?: string };
-}) {
+export default async function ConectarPage(props: { searchParams: Promise<{ pid?: string }> }) {
+  const searchParams = await props.searchParams;
   const pendingId = searchParams.pid;
 
   if (!pendingId) {

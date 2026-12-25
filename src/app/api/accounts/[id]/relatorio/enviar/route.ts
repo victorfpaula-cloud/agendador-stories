@@ -6,7 +6,8 @@ import { gerarRelatorioMensal, mesValido, renderizarRelatorioHtml, renderizarRel
 
 // Manda pro e-mail do Victor o relatório de UMA conta (botão "Enviar por
 // e-mail" da tela de relatório) — mesmo HTML do envio automático mensal.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const body = await req.json().catch(() => ({}));
   if (!mesValido(body.mes)) {
     return NextResponse.json({ erro: "Mês inválido." }, { status: 400 });

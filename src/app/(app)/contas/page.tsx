@@ -10,11 +10,8 @@ import type { ResumoDoDia } from "@/components/conta/ProgressoDoDia";
 
 export const dynamic = "force-dynamic";
 
-export default async function ContasPage({
-  searchParams,
-}: {
-  searchParams: { erro?: string };
-}) {
+export default async function ContasPage(props: { searchParams: Promise<{ erro?: string }> }) {
+  const searchParams = await props.searchParams;
   const admin = createAdminClient();
   const { diaSemanaIso, dataISO } = agoraEmSaoPaulo();
 

@@ -23,7 +23,8 @@ const ESPERA_DOWNLOAD_MS = 8_000;
 
 type Linha = { thumbnail_data_url: string | null; media_path: string | null; media_type: string };
 
-export async function GET(_req: Request, { params }: { params: { tipo: string; id: string } }) {
+export async function GET(_req: Request, props: { params: Promise<{ tipo: string; id: string }> }) {
+  const params = await props.params;
   const fonte = Object.hasOwn(FONTES, params.tipo) ? FONTES[params.tipo as TipoMiniatura] : null;
   if (!fonte || !/^[0-9a-f-]{36}$/i.test(params.id)) return semImagem("private, max-age=3600");
 

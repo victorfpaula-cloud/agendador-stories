@@ -24,7 +24,8 @@ type Atual = {
 // `media` é a lista completa na ordem final: { id } mantém uma que já está no post e
 // { url, path, mediaType, thumbnailDataUrl } acrescenta uma nova. Sem `media`, as
 // mídias ficam como estão.
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const body = await req.json().catch(() => null);
   const recusar = (erro: string, status: number, extra = {}) => NextResponse.json({ erro, ...extra }, { status });
@@ -130,7 +131,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 // Excluir é permitido em qualquer status: é só um registro no nosso banco,
 // não desfaz nada que já tenha ido ao ar no Instagram (a tela já avisa isso
 // quando o post já foi publicado).
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { data: midias } = await admin

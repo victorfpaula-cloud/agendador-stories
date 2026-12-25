@@ -1,7 +1,8 @@
 import Abas from "@/components/ui/Abas";
 
 // Sub-áreas de Stories: Story Engine, Semana fixa, Datas especiais e Clima.
-export default function LayoutStories({ children, params }: { children: React.ReactNode; params: { id: string } }) {
+export default async function LayoutStories(props: { children: React.ReactNode; params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const base = `/contas/${params.id}/stories`;
   return (
     <div className="space-y-4">
@@ -14,7 +15,7 @@ export default function LayoutStories({ children, params }: { children: React.Re
           { href: `${base}/clima`, rotulo: "Clima" },
         ]}
       />
-      {children}
+      {props.children}
     </div>
   );
 }

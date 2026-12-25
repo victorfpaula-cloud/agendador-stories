@@ -18,7 +18,8 @@ function diaValido(v: string | undefined): v is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
-export default async function CalendarioPage({ searchParams }: { searchParams: { dia?: string } }) {
+export default async function CalendarioPage(props: { searchParams: Promise<{ dia?: string }> }) {
+  const searchParams = await props.searchParams;
   const admin = createAdminClient();
   const { dataISO: hoje } = agoraEmSaoPaulo();
   const dia = diaValido(searchParams.dia) ? searchParams.dia : hoje;

@@ -20,7 +20,7 @@ app criado no Meta for Developers — é o mesmo caminho que qualquer ferramenta
 > **Nota sobre este pacote**: o ambiente onde eu escrevi este código não tinha acesso
 > à internet pra baixar os pacotes do `npm` e rodar `npm install` / `npm run build` aqui
 > antes de te entregar — então o código não foi testado rodando de fato. Ele segue os
-> padrões corretos e bem estabelecidos do Next.js 14 + Supabase, mas o primeiro passo,
+> padrões corretos e bem estabelecidos do Next.js 16 + Supabase, mas o primeiro passo,
 > antes de mexer em qualquer coisa de Meta/Supabase, é rodar `npm install` e `npm run dev`
 > na sua máquina (ou direto no Vercel) e me mandar o erro se algo não subir — eu conserto.
 

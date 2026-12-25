@@ -17,7 +17,8 @@ const JA_ESTA: Record<string, string> = {
 // 5 min), só nas contas em que ainda não saiu. `accountIds` limita a algumas contas.
 // Se o post parou no meio, pode já estar no ar: aí só com `confirmar: true`.
 // Post na fila também entra quando uma das contas está com erro (as outras já voltaram).
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const body = await req.json().catch(() => null);
   const pedidas: string[] | null = Array.isArray(body?.accountIds) && body.accountIds.length > 0 ? body.accountIds : null;

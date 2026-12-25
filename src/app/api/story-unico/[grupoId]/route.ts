@@ -29,7 +29,8 @@ const horaDe = (iso: string) =>
 // Edita os dias que ainda não saíram de um agendamento de Datas especiais. Tudo é
 // opcional: hora (HH:MM), ignorarDiaFechado, de/ate (AAAA-MM-DD, inclusive) e media
 // (a arte nova). O que já foi publicado não muda.
-export async function PATCH(req: NextRequest, { params }: { params: { grupoId: string } }) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ grupoId: string }> }) {
+  const params = await props.params;
   if (!/^[0-9a-f-]{36}$/i.test(params.grupoId)) return erro("Agendamento inválido.");
   const body = await req.json().catch(() => null);
   const hora = body?.hora === undefined ? null : String(body.hora);
@@ -134,7 +135,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { grupoId: s
 
 // Cancela os dias que ainda não saíram (o que já foi publicado fica). Com ?dia=AAAA-MM-DD,
 // cancela só esse dia.
-export async function DELETE(req: NextRequest, { params }: { params: { grupoId: string } }) {
+export async function DELETE(req: NextRequest, props: { params: Promise<{ grupoId: string }> }) {
+  const params = await props.params;
   const dia = req.nextUrl.searchParams.get("dia");
   if (dia !== null && !dataExiste(dia)) return erro("Data inválida (use AAAA-MM-DD).");
   const admin = createAdminClient();

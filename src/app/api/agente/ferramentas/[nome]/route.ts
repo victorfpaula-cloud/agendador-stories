@@ -7,7 +7,8 @@ export const maxDuration = 300;
 
 // Qualquer ferramenta do MCP também por HTTP simples: POST com os argumentos no
 // corpo. Mesmas regras, mesma chave.
-export async function POST(req: Request, { params }: { params: { nome: string } }) {
+export async function POST(req: Request, props: { params: Promise<{ nome: string }> }) {
+  const params = await props.params;
   const chave = await validarChave(req);
   if (!chave.ok) return chave.resposta;
   const args = await req.json().catch(() => ({}));

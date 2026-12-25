@@ -6,7 +6,9 @@ import DatasEspeciais, { type UnicoLinha } from "./AgendamentoUnico";
 // Datas especiais (antes "Agendamento Único"): um Story em um dia, vários dias seguidos ou um período.
 export const dynamic = "force-dynamic";
 
-export default async function DatasEspeciaisPage({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string; t?: string } }) {
+export default async function DatasEspeciaisPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ novo?: string; t?: string }> }) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const admin = createAdminClient();
 
   // Agendamento Único: dias ainda por sair (ou com erro) de cada agendamento.

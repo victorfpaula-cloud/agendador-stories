@@ -10,7 +10,9 @@ import PublicacoesClient from "./PublicacoesClient";
 // pré-marcada, mas dá pra marcar outras também.
 export const dynamic = "force-dynamic";
 
-export default async function FeedDaConta({ params, searchParams }: { params: { id: string }; searchParams: { novo?: string; t?: string; editar?: string } }) {
+export default async function FeedDaConta(props: { params: Promise<{ id: string }>; searchParams: Promise<{ novo?: string; t?: string; editar?: string }> }) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const admin = createAdminClient();
 
   // As duas consultas não dependem uma da outra: rodam juntas. Os posts são

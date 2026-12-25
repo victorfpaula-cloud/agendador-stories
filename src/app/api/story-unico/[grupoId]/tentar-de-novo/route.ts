@@ -14,7 +14,8 @@ const JA_ESTA: Record<string, string> = {
 // "Tentar de novo" num Story de data especial que deu erro: o dia `dia` do
 // agendamento volta para a fila agora (sai em até 5 min). Se parou no meio, pode já
 // estar no ar: aí só com `confirmar: true`.
-export async function POST(req: NextRequest, { params }: { params: { grupoId: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ grupoId: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const body = await req.json().catch(() => null);
   const recusar = (erro: string, status = 409, extra = {}) => NextResponse.json({ erro, ...extra }, { status });

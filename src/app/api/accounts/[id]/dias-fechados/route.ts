@@ -9,7 +9,8 @@ function diaValido(v: unknown): v is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { dataISO } = agoraEmSaoPaulo();
   const { data, error } = await admin
@@ -22,7 +23,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({ dias: data ?? [], hoje: dataISO });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const body = await req.json().catch(() => null);
   const dia: unknown = body?.dia;
   const motivo = typeof body?.motivo === "string" ? body.motivo.trim().slice(0, 120) : "";
@@ -42,7 +44,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const dia = req.nextUrl.searchParams.get("dia");
   if (!diaValido(dia)) return NextResponse.json({ erro: "Data inválida." }, { status: 400 });
   const admin = createAdminClient();

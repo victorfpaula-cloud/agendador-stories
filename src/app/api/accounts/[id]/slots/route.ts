@@ -7,7 +7,8 @@ import type { MediaType } from "@/types/database";
 // recebe a referência (url/path/tipo), nunca o arquivo em si. Isso evita o
 // limite de ~4,5MB de corpo de requisição da Vercel, que inviabilizava
 // agendar vídeos um pouco maiores.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const accountId = params.id;
 

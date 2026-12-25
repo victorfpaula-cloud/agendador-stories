@@ -9,7 +9,8 @@ import AcoesDaConta from "./AcoesDaConta";
 // Ajustes da conta: tudo o que vale pra conta inteira num lugar só.
 export const dynamic = "force-dynamic";
 
-export default async function AjustesDaConta({ params }: { params: { id: string } }) {
+export default async function AjustesDaConta(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { data: conta } = await admin
     .from("accounts")

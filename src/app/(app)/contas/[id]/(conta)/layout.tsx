@@ -11,7 +11,8 @@ import { IconeSetaEsquerda } from "@/components/ui/Icones";
 // Cabeçalho comum das áreas de uma conta: Resumo, Stories, Feed e Ajustes.
 export const dynamic = "force-dynamic";
 
-export default async function LayoutDaConta({ children, params }: { children: React.ReactNode; params: { id: string } }) {
+export default async function LayoutDaConta(props: { children: React.ReactNode; params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { data: conta } = await admin
@@ -53,7 +54,7 @@ export default async function LayoutDaConta({ children, params }: { children: Re
         />
       </div>
 
-      {children}
+      {props.children}
     </main>
   );
 }

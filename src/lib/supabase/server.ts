@@ -6,8 +6,8 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
  * e Route Handlers. Usa a anon key + cookies do usuário — só enxerga o que
  * a policy de auth permite (aqui, usamos só pra saber se o admin está logado).
  */
-export function createSupabaseServerClient() {
-  const cookieStore = cookies();
+export async function createSupabaseServerClient() {
+  const cookieStore = await cookies();
 
   return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

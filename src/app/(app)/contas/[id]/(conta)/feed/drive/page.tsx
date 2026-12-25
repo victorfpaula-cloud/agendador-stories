@@ -12,7 +12,8 @@ import DriveConfigClient from "./DriveConfigClient";
 // afeta as outras contas nem o motor de publicação.
 export const dynamic = "force-dynamic";
 
-export default async function DriveDaContaPage({ params }: { params: { id: string } }) {
+export default async function DriveDaContaPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { data: config, error } = await admin

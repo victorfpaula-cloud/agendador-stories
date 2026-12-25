@@ -9,7 +9,8 @@ function normalizarDiasSemana(valor: unknown): number[] | null {
   return Array.from(new Set(dias)).sort();
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const body = await req.json().catch(() => null);
@@ -73,7 +74,8 @@ async function cancelarForaDoPeriodo(admin: ReturnType<typeof createAdminClient>
 // Apaga a categoria inteira — horários e itens do balde saem junto (cascade
 // no banco). Os arquivos no Storage são apagados aqui, um por um, melhor
 // esforço (o pior caso, se algo falhar, é um arquivo órfão no bucket).
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { data: itens } = await admin.from("story_ciclo_item").select("media_path").eq("category_id", params.id);

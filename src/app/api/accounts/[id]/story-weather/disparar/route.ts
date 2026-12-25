@@ -8,7 +8,8 @@ export const maxDuration = 300;
 // "Disparar agora": publica um Story do Story Weather na hora, do tipo pedido
 // (chuva, calor ou frio). As regras de segurança estão em
 // dispararStoryWeatherManual (anti-repetição de 3h, conta pausada, dia fechado).
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const corpo = await req.json().catch(() => null);
   const tipo = corpo?.tipo;
   if (tipo !== "chuva" && tipo !== "calor" && tipo !== "frio") {

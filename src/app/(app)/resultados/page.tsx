@@ -12,7 +12,8 @@ import { IconeSetaDireita, IconeSetaEsquerda } from "@/components/ui/Icones";
 // O mês começa no dia 1º e vai até o último dia; "?mes=AAAA-MM" abre outro mês.
 export const dynamic = "force-dynamic";
 
-export default async function ResultadosPage({ searchParams }: { searchParams: { mes?: string } }) {
+export default async function ResultadosPage(props: { searchParams: Promise<{ mes?: string }> }) {
+  const searchParams = await props.searchParams;
   const admin = createAdminClient();
   const { dataISO } = agoraEmSaoPaulo();
   const mesAtual = dataISO.slice(0, 7);

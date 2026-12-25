@@ -5,7 +5,8 @@ import { ajustarParaStory } from "@/lib/storyProporcao";
 export const maxDuration = 60;
 
 // Adiciona artes já enviadas ao Storage (upload direto do navegador).
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const body = await req.json().catch(() => null);
   const tipo = body?.tipo;
   const itens: { url?: string; path?: string; mediaType?: "IMAGE" | "VIDEO"; thumbnailDataUrl?: string | null }[] = Array.isArray(body?.itens) ? body.itens : [];

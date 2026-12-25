@@ -6,7 +6,8 @@ import { CHUVA_MIN_HORAS_FUTURAS, CHUVA_MIN_LEITURAS, CHUVA_MIN_MINUTOS, CHUVA_M
 
 // "Testar agora": lê a previsão da cidade configurada e mostra o que o robô
 // decidiria, SEM publicar nada.
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { data: cfg } = await admin.from("story_weather_config").select("*").eq("account_id", params.id).maybeSingle();
   if (!cfg?.latitude || !cfg?.longitude) return NextResponse.json({ erro: "Escolha a cidade primeiro." }, { status: 400 });

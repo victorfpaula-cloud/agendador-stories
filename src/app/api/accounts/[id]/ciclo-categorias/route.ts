@@ -6,7 +6,8 @@ import { lerPeriodo } from "@/lib/periodo";
 // "slot" completo: nome + dias da semana ativos — os horários e as imagens
 // vivem em tabelas próprias, geridas pelas rotas de baixo
 // (ciclo-categorias/[id]/horarios e /itens).
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { data: categorias, error } = await admin
@@ -45,7 +46,8 @@ function normalizarDiasSemana(valor: unknown): number[] {
   return dias.length > 0 ? Array.from(new Set(dias)).sort() : [1, 2, 3, 4, 5, 6, 7];
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const accountId = params.id;
 

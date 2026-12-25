@@ -9,7 +9,8 @@ import { IconeFoto, IconeMaisSinal } from "@/components/ui/Icones";
 // Resumo da conta: o que ela tem hoje, em ordem de horário, e atalhos pra criar.
 export const dynamic = "force-dynamic";
 
-export default async function ResumoDaConta({ params }: { params: { id: string } }) {
+export default async function ResumoDaConta(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { dataISO } = agoraEmSaoPaulo();
   const { itens, falhou } = await buscarLinhaDoDia(admin, { dia: dataISO, contaId: params.id });

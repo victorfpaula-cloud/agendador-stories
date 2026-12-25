@@ -33,7 +33,8 @@ function distancia(a: Uint8Array, b: Uint8Array): number {
   return soma / a.length;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const body = await req.json().catch(() => null);
   const confirmar = body?.confirmar === true;
   const admin = createAdminClient();

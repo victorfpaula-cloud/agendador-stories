@@ -50,6 +50,10 @@ module.exports = async function apiSuite(ctx, R, opts = {}) {
       const a = await ctx.get('/', { who: 'none' }); includes(dest(a), '/login', `anon (status ${a.status})`);
       const b = await ctx.get('/', { who: 'admin' }); assert(/\/(hoje|contas)/.test(dest(b)), `expected /hoje or /contas: ${dest(b)} | admin (status ${b.status})`);
     });
+    await check('opening: the content replaces the loading screen at once (React 19 would hold it for up to 300 ms, see src/app/layout.tsx)', async () => {
+      const { text } = await ctx.get('/hoje'); const ours = text.indexOf('defineProperty(window,"$RT"'), react = text.indexOf('$RT=performance.now()');
+      assert(ours > 0 && react > ours, `ours at ${ours}, React's clock at ${react}`);
+    });
     await check('middleware: /api/cron/* is public to the middleware (route checks x-cron-secret itself)', async () => hasErro(await ctx.get('/api/cron/run', { who: 'none' }), 401));
     await check('removed/stand-by features (gerador, duplicar, story-drive-config) are unreachable: 410 or 404', async () => {
       for (const p of [`/api/accounts/${ACTIVE}/gerador/prompt`, `/api/accounts/${ACTIVE}/duplicar/origem`, `/api/accounts/${ACTIVE}/story-drive-config`]) {

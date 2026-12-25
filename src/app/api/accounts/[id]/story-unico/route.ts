@@ -7,7 +7,8 @@ import { MAX_DIAS_PERIODO, dataExiste } from "@/lib/periodo";
 // — ou, por período (pedido do Victor em 11/12/2026), da data inicial até uma
 // data final ("ate"), todos os dias no mesmo horário.
 // Cria uma linha por dia (mesmo grupo), publicadas por executarPublicarStoriesUnico.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const body = await req.json().catch(() => null);
   const data = String(body?.data ?? "");
   const hora = String(body?.hora ?? "");

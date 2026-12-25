@@ -14,6 +14,9 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
     title: "Social Base",
   },
+  // O Next 15 trocou a etiqueta da Apple pela genérica ("mobile-web-app-capable"). O iPhone
+  // precisa da dela para abrir sem a barra do Safari: vão as duas.
+  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 // Mesma cor de fundo do manifest e da tela de loading (bg-canvas). Sem
@@ -36,6 +39,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             Esse <style> inline não depende de nenhum arquivo externo, então
             já vale no primeiro frame. */}
         <style>{`html,body{background-color:#F3F5FB}`}</style>
+        {/* O React 19 segura a troca do "carregando" pelo conteúdo até 300 ms depois da
+            primeira pintura, e a abertura do app ficava 0,3 s mais lenta. Sem o relógio
+            dele ($RT), a troca é na hora, como sempre foi. */}
+        <script dangerouslySetInnerHTML={{ __html: 'Object.defineProperty(window,"$RT",{get(){},set(){}})' }} />
       </head>
       <body>{children}</body>
     </html>

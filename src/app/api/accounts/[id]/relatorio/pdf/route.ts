@@ -7,7 +7,8 @@ import { gerarPdfConta, nomeArquivoPdf } from "@/lib/relatorioPdf";
 // cliente) — botão "Baixar PDF" da tela de relatório.
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const mes = req.nextUrl.searchParams.get("mes");
   if (!mesValido(mes)) {
     return NextResponse.json({ erro: "Mês inválido." }, { status: 400 });

@@ -71,14 +71,16 @@ function respostaFalsa(url, init) {
     return Response.json({ id: `${publicou ? 'publicado' : 'container'}-${Math.random().toString(36).slice(2)}` });
   }
   if (u.hostname === 'graph.facebook.com' && u.searchParams.get('access_token') === 'token-publica' && u.searchParams.get('fields') === 'status_code') return Response.json({ status_code: 'FINISHED' });
-  // Google Drive de mentira (E2E_DRIVE=1): pasta-mae > "MM - Mês" > "DD" > uma foto e um texto com a legenda.
+  // Google Drive de mentira (E2E_DRIVE=1): pasta-mae > "MM - Mês" > "DD" > uma foto e a legenda (texto do Google; em "pasta-pdf", um PDF).
   if (process.env.GOOGLE_DRIVE_CLIENT_EMAIL === 'drive@falso' && (u.hostname === 'oauth2.googleapis.com' || u.hostname === 'www.googleapis.com')) {
     record('drive', u.hostname, u.pathname); if (u.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'drive-falso' });
     if (u.pathname.endsWith('/export')) return new Response('Legenda do Drive');
+    if (u.pathname.endsWith('/pdf')) return new Response(fs.readFileSync(`${__dirname}/lib/legenda.pdf`));
     if (u.searchParams.get('alt') === 'media') return new Response(require('./lib/common').makePng(96, 120, 3), { headers: { 'content-type': 'image/png' } });
     const dentroDe = /'([^']+)' in parents/.exec(u.searchParams.get('q') || ''); const [, mes, dia] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()).split('-');
     const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'], pasta = 'application/vnd.google-apps.folder';
-    const conteudo = { 'pasta-mae': [{ id: 'mes', name: `${mes} – ${MESES[mes - 1]}`, mimeType: pasta }], mes: [{ id: 'dia', name: dia, mimeType: pasta }], dia: [{ id: 'foto', name: '1.png', mimeType: 'image/png' }, { id: 'texto', name: 'legenda', mimeType: 'application/vnd.google-apps.document' }] };
+    const foto = { id: 'foto', name: '1.png', mimeType: 'image/png' }, doMes = (id) => [{ id, name: `${mes} – ${MESES[mes - 1]}`, mimeType: pasta }], doDia = (id) => [{ id, name: dia, mimeType: pasta }];
+    const conteudo = { 'pasta-mae': doMes('mes'), mes: doDia('dia'), dia: [foto, { id: 'texto', name: 'legenda', mimeType: 'application/vnd.google-apps.document' }], 'pasta-pdf': doMes('mes-pdf'), 'mes-pdf': doDia('dia-pdf'), 'dia-pdf': [foto, { id: 'pdf', name: 'legenda.pdf', mimeType: 'application/pdf' }] };
     return Response.json({ files: conteudo[dentroDe && dentroDe[1]] || [] });
   }
   if (u.hostname === '203.0.113.5') {

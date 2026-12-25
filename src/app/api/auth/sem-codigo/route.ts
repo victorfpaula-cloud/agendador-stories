@@ -23,7 +23,7 @@ function codigoDa(janela: number, fator: string): string {
 const confere = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 export async function POST(req: NextRequest) {
-  const { data: { user } } = await createSupabaseServerClient().auth.getUser();
+  const { data: { user } } = await (await createSupabaseServerClient()).auth.getUser();
   if (!user?.email || !emailsPermitidos().includes(user.email.toLowerCase())) {
     return NextResponse.json({ erro: "Sua entrada expirou. Digite a senha de novo." }, { status: 401 });
   }

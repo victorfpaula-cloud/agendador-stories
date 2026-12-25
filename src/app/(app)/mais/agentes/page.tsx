@@ -18,7 +18,7 @@ export default async function AgentesPage() {
     .select("id, chave_nome, metodo, caminho, criada_em")
     .order("criada_em", { ascending: false })
     .limit(15);
-  const h = headers();
+  const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
   const base = host ? `https://${host}` : "";
 

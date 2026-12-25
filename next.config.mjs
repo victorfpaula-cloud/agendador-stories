@@ -21,6 +21,9 @@ const nextConfig = {
   // O otimizador de imagens do Next (/_next/image) fica desligado: o app não usa
   // (as miniaturas são nossas, em /api/miniatura) e ele tem falhas de segurança conhecidas.
   images: { unoptimized: true },
+  // Trocar de aba e voltar em até 30 segundos reaproveita a tela que já estava aberta (era o
+  // padrão do Next 14; a partir do 15 o padrão é buscar de novo toda vez).
+  experimental: { staleTimes: { dynamic: 30 } },
 };
 
 export default nextConfig;

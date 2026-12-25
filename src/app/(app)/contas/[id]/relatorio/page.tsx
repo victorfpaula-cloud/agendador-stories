@@ -8,13 +8,9 @@ import EnviarRelatorioPorEmail from "./EnviarRelatorioPorEmail";
 // e-mail no último dia do mês — ver /api/cron/relatorio-mensal).
 export const dynamic = "force-dynamic";
 
-export default async function RelatorioDaContaPage({
-  params,
-  searchParams,
-}: {
-  params: { id: string };
-  searchParams: { mes?: string; feed?: string };
-}) {
+export default async function RelatorioDaContaPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ mes?: string; feed?: string }> }) {
+  const searchParams = await props.searchParams;
+  const params = await props.params;
   const admin = createAdminClient();
   const { data: conta } = await admin.from("accounts").select("id, name").eq("id", params.id).maybeSingle();
   if (!conta) notFound();

@@ -88,7 +88,7 @@ export default async function MaisPage() {
         <Secao titulo="Seu acesso">
           <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200/70">
             {/* Só entra com o código quem ligou: a sessão já diz se está ligada. */}
-            <DuasEtapas ligada={!!lerCookieDeSessao(cookies().getAll())?.comCodigo} />
+            <DuasEtapas ligada={!!lerCookieDeSessao((await cookies()).getAll())?.comCodigo} />
             <LogoutButton />
           </div>
         </Secao>

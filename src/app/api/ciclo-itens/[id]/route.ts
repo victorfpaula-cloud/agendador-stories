@@ -6,7 +6,8 @@ import { removerDoBackup } from "@/lib/backupCiclo";
 // gerados a partir dela (media_url/media_path deles são cópia própria, ver
 // comentário em supabase/story-ciclo.sql) — só tira essa mídia das
 // próximas escolhas do robô.
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
 
   const { data: atual } = await admin.from("story_ciclo_item").select("id, media_path").eq("id", params.id).maybeSingle();

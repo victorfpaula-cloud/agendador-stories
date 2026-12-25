@@ -4,7 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // Configuração do Story Weather da conta + artes + últimas publicações.
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const [{ data: config }, { data: itens }, { data: posts }] = await Promise.all([
     admin.from("story_weather_config").select("*").eq("account_id", params.id).maybeSingle(),
@@ -23,7 +24,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   return NextResponse.json({ config: config ?? null, itens: itens ?? [], posts: posts ?? [] });
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return NextResponse.json({ erro: "Dados inválidos." }, { status: 400 });
 

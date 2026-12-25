@@ -12,7 +12,8 @@ const COLUNAS = "id, category_id, media_url, media_path, media_type, usado_em, v
 // Galeria de uma categoria — usada quando a tela expande uma categoria pra
 // gerenciar as imagens dela (a lista de categorias em si não carrega isso
 // de cara, só a contagem — ver GET /api/accounts/[id]/ciclo-categorias).
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("story_ciclo_item")
@@ -45,7 +46,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 // Adiciona um ou mais arquivos já enviados ao Storage (ver
 // /api/uploads/signed-url) no balde da categoria — mesmo fluxo de upload
 // direto do navegador já usado pelo resto do app.
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const categoryId = params.id;
 

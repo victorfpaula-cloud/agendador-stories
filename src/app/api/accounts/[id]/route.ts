@@ -6,7 +6,8 @@ import { removerMidia } from "@/lib/storage";
 // de /api/cron/run já filtra accounts.is_active) e/ou liga/desliga o
 // cross-post automático pro Facebook (ver supabase/cross-post-facebook.sql).
 // Os dois campos são opcionais e independentes — manda só o que quer mudar.
-export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { id } = params;
 
@@ -44,7 +45,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 // cada horário agendado (pra não deixar arquivo órfão ocupando espaço),
 // depois apaga a conta — o "on delete cascade" do banco já cuida de
 // remover as linhas de schedule_slots automaticamente.
-export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const admin = createAdminClient();
   const { id } = params;
 
